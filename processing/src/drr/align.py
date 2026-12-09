@@ -1,0 +1,167 @@
+"""對齊賽制：把宣告候選對到賽制的環節順序，產生 timeline.json。
+
+- 每個環節最多選一個宣告候選，時間必須照環節順序遞增。
+- 兩個宣告的間隔要和中間環節的時長合理：太短不行（辯士最多提早一半結束），
+  太長扣一點分（環節之間可能有閒聊）。
+- 沒選到宣告的環節，依據記為「賽制」，用前後環節與時長推估，標「待確認」。
+"""
+
+from __future__ import annotations
+
+from .announce import find_candidates, parse_stage
+from .package import Package, read_json, write_json
+
+MISS_PENALTY = 1.5  # 少對到一個環節扣的分
+OVERHEAD = 20.0  # 每個環節之間大約的宣告與換場時間（秒）
+MIN_FRACTION = 0.5  # 環節至少用掉時長的幾成
+END_GRACE = 15.0  # 環節結束可以超過規定時長幾秒
+REVIEW_SCORE = 2.5  # 宣告分數低於這個就標待確認
+
+
+def stage_seconds(stage: dict) -> float:
+    """環節時長（秒）。自由辯論的 duration 是每方的時間，雙方合計乘 2（見 formats/README.md）。"""
+    d = stage.get("duration", 0) / 1000
+    return d * 2 if stage["type"] == "free" else d
+
+
+def _gap_penalty(dt: float, durs: list[float]) -> float | None:
+    """兩個宣告相隔 dt 秒、中間是 durs 這些環節。不可能就回傳 None。"""
+    total = sum(durs)
+    if dt < MIN_FRACTION * total:
+        return None
+    expected = total + OVERHEAD * len(durs)
+    diff = dt - expected
+    if diff < 0:
+        return -diff / 60.0
+    return diff / 300.0
+
+
+def choose_anchors(stages: list[dict], candidates: list[dict]) -> dict[int, dict]:
+    """動態規劃：為每個環節選 0 或 1 個宣告候選，總分最高。回傳 {環節序號: 候選}。"""
+    n = len(stages)
+    durs = [stage_seconds(s) for s in stages]
+    by_stage: dict[int, list[dict]] = {i: [] for i in range(n)}
+    idx = {s["id"]: i for i, s in enumerate(stages)}
+    for c in candidates:
+        if c["stageId"] in idx:
+            by_stage[idx[c["stageId"]]].append(c)
+
+    # 節點 (i, k)：環節 i 選第 k 個候選
+    best: dict[tuple[int, int], tuple[float, tuple[int, int] | None]] = {}
+    for i in range(n):
+        for k, c in enumerate(by_stage[i]):
+            top = (c["score"] - MISS_PENALTY * i, None)  # 前面環節都沒對到
+            for (j, kk), (val, _) in list(best.items()):
+                if j >= i:
+                    continue
+                pen = _gap_penalty(c["time"] - by_stage[j][kk]["time"], durs[j:i])
+                if pen is None:
+                    continue
+                v = val + c["score"] - pen - MISS_PENALTY * (i - j - 1)
+                if v > top[0]:
+                    top = (v, (j, kk))
+            best[(i, k)] = top
+    if not best:
+        return {}
+    end = max(best, key=lambda node: best[node][0] - MISS_PENALTY * (n - 1 - node[0]))
+    chosen: dict[int, dict] = {}
+    node: tuple[int, int] | None = end
+    while node is not None:
+        chosen[node[0]] = by_stage[node[0]][node[1]]
+        node = best[node][1]
+    return chosen
+
+
+def _start_after(segments: list[dict], ann: dict) -> float:
+    """宣告那句結束後，下一句開始的時間，當作環節開始。"""
+    i = ann["segment"]
+    if i + 1 < len(segments):
+        return segments[i + 1]["start"]
+    return ann["segmentEnd"]
+
+
+def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) -> dict:
+    stages = fmt["stages"]
+    n = len(stages)
+    durs = [stage_seconds(s) for s in stages]
+    candidates = find_candidates(segments, fmt)
+    anchors = choose_anchors(stages, candidates)
+
+    starts: list[float | None] = [None] * n
+    for i, c in anchors.items():
+        starts[i] = _start_after(segments, c)
+
+    # 沒對到的環節：在前後兩個已知起點之間依時長分配
+    i = 0
+    while i < n:
+        if starts[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n and starts[j] is None:
+            j += 1
+        prev_t = starts[i - 1] if i > 0 else None
+        next_t = starts[j] if j < n else None
+        if prev_t is None and next_t is None:
+            t = 0.0
+            for k in range(i, j):
+                starts[k] = t
+                t += durs[k] + OVERHEAD
+        elif prev_t is None:
+            t = next_t
+            for k in range(j - 1, i - 1, -1):
+                t = max(0.0, t - durs[k] - OVERHEAD)
+                starts[k] = t
+        elif next_t is None:
+            t = prev_t
+            for k in range(i, j):
+                t += durs[k - 1] + OVERHEAD
+                starts[k] = min(t, media_duration)
+        else:
+            span = next_t - prev_t
+            weights = durs[i - 1:j]
+            t = prev_t
+            for k in range(i, j):
+                t += span * durs[k - 1] / sum(weights)
+                starts[k] = t
+        i = j
+
+    out = []
+    for i, st in enumerate(stages):
+        start = float(starts[i])
+        bound = starts[i + 1] if i + 1 < n else media_duration
+        limit = min(bound, start + durs[i] + END_GRACE)
+        spoken = [s["end"] for s in segments if start <= s["start"] < limit]
+        end = min(max(spoken), limit) if spoken else limit
+        key = parse_stage(st)
+        speakers = []
+        if key and key.side:
+            speakers.append({"side": key.side, "position": key.pos})
+        if key and key.side2:
+            speakers.append({"side": key.side2, "position": key.pos2})
+        ann = anchors.get(i)
+        out.append({
+            "id": st["id"],
+            "title": st["title"],
+            "type": st["type"],
+            "start": round(start, 2),
+            "end": round(max(end, start), 2),
+            "speakers": speakers,
+            "basis": "announcement" if ann else "format",
+            "needsReview": (ann is None) or ann["score"] < REVIEW_SCORE,
+            "announcement": (
+                {"time": ann["segmentStart"], "score": ann["score"]} if ann else None
+            ),
+        })
+    return {"schema": 1, "format": fmt.get("name"), "duration": round(media_duration, 2),
+            "stages": out}
+
+
+def build_timeline(pkg: Package, transcript_name: str = "transcript.json") -> dict:
+    from .convert import PLAYBACK, probe_duration
+
+    segments = read_json(pkg.root / transcript_name)["segments"]
+    duration = probe_duration(pkg.root / PLAYBACK)
+    tl = build_timeline_data(segments, pkg.format(), duration)
+    write_json(pkg.root / "timeline.json", tl)
+    return tl

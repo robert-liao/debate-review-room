@@ -1,0 +1,28 @@
+[project]
+name = "drr"
+version = "0.1.0"
+description = "練習賽檢討台的處理流程：練習賽紀錄 → 檢討包"
+authors = [
+    { name = "robert-liao", email = "101229779+robert-liao@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "mlx-whisper>=0.4.3",
+    "opencc-python-reimplemented>=0.1.7",
+    "pypinyin>=0.55.0",
+]
+
+[project.scripts]
+drr = "drr.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+groundtruth = [
+    "pyobjc-framework-vision>=13.1",
+]

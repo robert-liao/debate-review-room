@@ -1,0 +1,71 @@
+"""語音轉文字：MLX Whisper，每句附時間，轉成台灣正體。"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from opencc import OpenCC
+
+from .convert import ASR_WAV
+from .package import Package, write_json
+
+MODELS = {
+    "turbo": "mlx-community/whisper-large-v3-turbo",
+    "large": "mlx-community/whisper-large-v3-mlx",
+}
+DEFAULT_MODEL = "turbo"
+
+_s2tw = OpenCC("s2twp")
+
+
+def build_prompt(match: dict, fmt: dict) -> str:
+    """給 Whisper 的提示：辯題、隊名、賽制用語。用正體中文，也引導輸出正體。"""
+    parts = [f"這是一場{fmt['name']}辯論練習賽。"]
+    if match.get("topic"):
+        parts.append(f"辯題：{match['topic']}。")
+    teams = match.get("teams") or {}
+    if teams.get("pro"):
+        parts.append(f"正方：{teams['pro']}。")
+    if teams.get("con"):
+        parts.append(f"反方：{teams['con']}。")
+    titles = "、".join(s["title"] for s in fmt["stages"][:4])
+    parts.append(f"環節有{titles}、小結、自由辯論、結辯。接下來有請正方一辯申論。")
+    return "".join(parts)
+
+
+def transcribe(pkg: Package, model: str = DEFAULT_MODEL, out_name: str = "transcript.json") -> dict:
+    import mlx_whisper  # 載入慢，用到才載
+
+    match, fmt = pkg.match(), pkg.format()
+    prompt = build_prompt(match, fmt)
+    started = time.time()
+    result = mlx_whisper.transcribe(
+        str(pkg.work / ASR_WAV),
+        path_or_hf_repo=MODELS.get(model, model),
+        language="zh",
+        initial_prompt=prompt,
+        condition_on_previous_text=False,
+        word_timestamps=True,  # hallucination_silence_threshold 需要
+        hallucination_silence_threshold=2.0,
+        no_speech_threshold=0.6,
+        verbose=False,
+    )
+    elapsed = time.time() - started
+    segments = []
+    for seg in result["segments"]:
+        text = _s2tw.convert(seg["text"].strip())
+        if not text:
+            continue
+        segments.append({
+            "start": round(seg["start"], 2),
+            "end": round(seg["end"], 2),
+            "text": text,
+        })
+    data = {
+        "model": MODELS.get(model, model),
+        "processingSeconds": round(elapsed, 1),
+        "segments": segments,
+    }
+    write_json(pkg.root / out_name, data)
+    return data
