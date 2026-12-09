@@ -70,6 +70,36 @@ def cmd_align(args: argparse.Namespace) -> None:
     print(f"{len(tl['stages'])} 個環節")
 
 
+def cmd_comments(args: argparse.Namespace) -> None:
+    from .transcribe import transcribe_comments
+
+    n = transcribe_comments(Package(args.package), model=args.model, force=args.force)
+    print(f"轉了 {n} 則教練意見")
+
+
+def cmd_process(args: argparse.Namespace) -> None:
+    """一個指令：建立檢討包 → 轉檔 → 語音轉文字 → 對齊賽制。"""
+    from .align import build_timeline
+    from .convert import convert
+    from .transcribe import transcribe
+
+    pkg = Package(args.package)
+    if not pkg.exists():
+        args.source = args.source_file
+        args.date = None
+        args.force = False
+        cmd_init(args)
+    print("轉檔…")
+    convert(pkg, Path(args.source_file))
+    print("語音轉文字…")
+    data = transcribe(pkg, model=args.model)
+    print(f"  {len(data['segments'])} 句，耗時 {data['processingSeconds']} 秒")
+    tl = build_timeline(pkg)
+    review = sum(1 for s in tl["stages"] if s["needsReview"])
+    print(f"對齊賽制：{len(tl['stages'])} 個環節，{review} 個待確認，沒錄到：{tl['notRecorded'] or '無'}")
+    print(f"完成：{pkg.root}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="drr", description="練習賽紀錄 → 檢討包")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -107,6 +137,23 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("package")
     s.add_argument("--transcript", default="transcript.json")
     s.set_defaults(func=cmd_align)
+
+    s = sub.add_parser("comments", help="把教練意見的錄音轉成文字")
+    s.add_argument("package")
+    s.add_argument("--model", default="turbo")
+    s.add_argument("--force", action="store_true", help="已經有文字的也重轉")
+    s.set_defaults(func=cmd_comments)
+
+    s = sub.add_parser("process", help="一個指令跑完：建立檢討包、轉檔、語音轉文字、對齊賽制")
+    s.add_argument("source_file", help="練習賽紀錄（錄音或錄影）")
+    s.add_argument("package", help="檢討包資料夾，例如 data/packages/2026-12-05")
+    s.add_argument("--format", default="xuxi")
+    s.add_argument("--model", default="turbo")
+    s.add_argument("--topic")
+    s.add_argument("--pro-team")
+    s.add_argument("--con-team")
+    s.add_argument("--no-input", action="store_true", help="不問辯題與隊名，直接留空")
+    s.set_defaults(func=cmd_process)
 
     args = p.parse_args(argv)
     args.func(args)

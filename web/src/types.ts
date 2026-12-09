@@ -15,6 +15,8 @@ export interface TimelineStage {
   type: "speech" | "cross" | "free" | "shared";
   start: number;
   end: number;
+  /** 規定時長（秒） */
+  duration: number;
   speakers: Speaker[];
   basis: Basis;
   needsReview: boolean;

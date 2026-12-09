@@ -69,3 +69,31 @@ def transcribe(pkg: Package, model: str = DEFAULT_MODEL, out_name: str = "transc
     }
     write_json(pkg.root / out_name, data)
     return data
+
+
+def transcribe_comments(pkg: Package, model: str = DEFAULT_MODEL, force: bool = False) -> int:
+    """把教練意見的錄音轉成文字，寫回 comments.json。回傳處理了幾則。"""
+    import mlx_whisper
+
+    from .package import read_json
+
+    path = pkg.root / "comments.json"
+    if not path.exists():
+        return 0
+    data = read_json(path)
+    done = 0
+    for c in data.get("comments", []):
+        if c.get("text") and not force:
+            continue
+        result = mlx_whisper.transcribe(
+            str(pkg.root / c["file"]),
+            path_or_hf_repo=MODELS.get(model, model),
+            language="zh",
+            initial_prompt="以下是辯論教練對練習賽的檢討意見。",
+            condition_on_previous_text=False,
+            verbose=None,
+        )
+        c["text"] = _s2tw.convert("".join(s["text"].strip() for s in result["segments"]))
+        done += 1
+    write_json(path, data)
+    return done

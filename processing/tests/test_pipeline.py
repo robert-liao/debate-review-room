@@ -60,7 +60,8 @@ def test_parse_stage_titles():
 
 def test_candidates_found_for_every_stage():
     segs, _, _ = synth()
-    found = {c["stageId"] for c in find_candidates(segs, FMT) if c["score"] >= 2}
+    found = {c["stageId"] for c in find_candidates(segs, FMT)
+             if c["kind"] == "announcement" and c["score"] >= 2}
     assert found == {s["id"] for s in FMT["stages"]}
 
 
@@ -90,3 +91,44 @@ def test_mention_inside_speech_is_not_chosen():
     tl = build_timeline_data(segs, FMT, total)
     by_id = {s["id"]: s for s in tl["stages"]}
     assert abs(by_id["pro2"]["start"] - truth["pro2"]) < 5
+
+
+def synth_no_announce(start_index: int = 0):
+    """沒有主席宣告的練習賽：只有停頓、試音與招呼語。從第 start_index 個環節才開始錄。"""
+    segs, truth, t = [], {}, 20.0
+    for st in FMT["stages"][start_index:]:
+        # 環節之間：停頓、試音、填充
+        t += 25
+        segs.append({"start": t, "end": t + 2, "text": "請問聽得到嗎"})
+        segs.append({"start": t + 3, "end": t + 4, "text": "可以"})
+        t += 6
+        truth[st["id"]] = t
+        segs.append({"start": t, "end": t + 2, "text": "謝謝主席各位好" if st["type"] != "cross" else "對方辯友你好"})
+        t += 3
+        end = truth[st["id"]] + stage_seconds(st) - 5
+        while t < end:
+            segs.append({"start": t, "end": t + 8, "text": "我方認為這個政策的效益大於成本"})
+            t += 9
+    return segs, truth, t + 20
+
+
+def test_no_announcements_uses_pauses_and_greetings():
+    segs, truth, total = synth_no_announce()
+    tl = build_timeline_data(segs, FMT, total)
+    for st in tl["stages"]:
+        assert abs(st["start"] - truth[st["id"]]) < 5, st
+    # 沒有任何宣告：環節身分只靠順序，全部待確認
+    assert all(st["needsReview"] for st in tl["stages"])
+
+
+def test_recording_starts_late():
+    """錄音從第 3 個環節才開始：前兩個環節標為沒錄到，後面不能整串錯位。"""
+    segs, truth, total = synth_no_announce(start_index=2)
+    # 加一句宣告讓身分可以確定（真實比賽常在中途有一句宣告）
+    t = truth["freeDebate"] - 10
+    segs.append({"start": t, "end": t + 3, "text": "接下來進入自由辯論"})
+    segs.sort(key=lambda s: s["start"])
+    tl = build_timeline_data(segs, FMT, total)
+    assert tl["notRecorded"] == ["pro1", "conCx1"]
+    for st in tl["stages"]:
+        assert abs(st["start"] - truth[st["id"]]) < 5, st

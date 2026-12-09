@@ -28,10 +28,24 @@ CUE_WORDS = ["有請", "接下來", "進入", "開始", "下一個", "歡迎", "
 # 發言開頭的說法：不知道是哪個環節，但很可能是一個環節的開始。（說法, 分數）
 START_CUES: list[tuple[str, float]] = [
     ("謝謝主席", 1.5), ("主席好", 1.0), ("各位好", 1.0), ("大家好", 0.8),
-    ("你好", 0.8), ("發言即計時", 1.5), ("開始計時", 1.0), ("計時開始", 1.0), ("我直接開始", 1.0),
+    ("對方辯友", 1.0), ("你好", 0.8), ("您好", 0.8),
+    ("發言即計時", 1.5), ("開始計時", 1.0), ("計時開始", 1.0), ("我直接開始", 1.0),
 ]
 START_CUE_HEAD = 10  # 只看每句開頭幾個字
-GAP_BONUS = (3.0, 0.5)  # 前面停頓超過 3 秒，加 0.5 分
+# 停頓：環節之間通常有停頓或閒聊。停頓 PAUSE_MIN 秒以上開始加分，每 PAUSE_UNIT 秒 1 分，最多 PAUSE_MAX 分。
+# 停頓只說明前一段結束了，不代表下一段馬上開始（中間可能閒聊），所以分數比招呼語低
+PAUSE_MIN, PAUSE_UNIT, PAUSE_MAX = 6.0, 30.0, 0.7
+BOUNDARY_MIN_SCORE = 0.3  # 低於這個分數不當作環節開始的候選
+# 停頓之後、正式開始之前常有的試音與填充：這些句子跳過，環節從下一句開始
+META_WORDS = ["聽得到", "聽到嗎", "清楚嗎", "清楚的嗎", "開始吧", "好了嗎", "可以了嗎", "喂", "麥克風", "收音",
+              "等一下", "等等"]
+META_LOOKAHEAD = 20.0  # 候選起點後這幾秒內還在試音，就表示還沒開始
+GREETINGS = ("主席", "各位好", "大家好", "你好", "您好")
+FILLER_MAX_HANZI = 3  # 三個字以內的句子（「好」「可以」「歡迎」）當作填充
+# 開始前的指令（「那我直接開始喔」「發言即計時」）：短句裡有這些詞，環節從下一句開始
+GO_WORDS = ["開始", "計時"]
+GO_MAX_HANZI = 8
+SKIP_WINDOW = 15.0  # 往後最多跳過幾秒
 
 _DIGITS = str.maketrans({"1": "一", "2": "二", "3": "三", "4": "四"})
 _CN_NUM = {"一": 1, "二": 2, "三": 3}
@@ -71,34 +85,87 @@ def fuzzy_at(syls: list[str], pattern: list[str], max_miss: int) -> bool:
     return sum(a != b for a, b in zip(syls, pattern)) <= max_miss
 
 
+def _is_skippable(text: str) -> bool:
+    hanzi = [ch for ch in text if is_hanzi(ch)]
+    if len(hanzi) <= GO_MAX_HANZI and any(w in text for w in GO_WORDS):
+        return True
+    if len(hanzi) <= FILLER_MAX_HANZI and not any(w in text for w in GREETINGS):
+        return True
+    return any(w in text for w in META_WORDS)
+
+
+def _speech_start(segments: list[dict], i: int) -> int:
+    """從第 i 句開始，跳過試音與填充句，回傳正式開始的那一句。"""
+    j = i
+    while (j + 1 < len(segments) and _is_skippable(segments[j]["text"])
+           and segments[j + 1]["start"] - segments[i]["start"] <= SKIP_WINDOW):
+        j += 1
+    return j
+
+
 def find_start_cues(segments: list[dict]) -> list[dict]:
-    """每句開頭有沒有「謝謝主席」之類的發言開頭說法。每句最多一個候選。"""
+    """環節開始的候選：前面有停頓、開頭有招呼語、前一句是結尾的「謝謝」。
+
+    不知道是哪個環節（stageId 為 *），交給對齊時依賽制順序與時長決定。
+    """
     pats = [(to_syllables(w), sc) for w, sc in START_CUES]
     out = []
     for i, seg in enumerate(segments):
-        syls = to_syllables(seg["text"])[:START_CUE_HEAD]
-        best = 0.0
-        for pat, sc in pats:
-            miss = 1 if len(pat) >= 4 else 0
-            if any(fuzzy_at(syls[k:], pat, miss) for k in range(len(syls))):
-                best = max(best, sc)
-        if best <= 0:
-            continue
         gap = seg["start"] - (segments[i - 1]["end"] if i else 0.0)
-        if gap >= GAP_BONUS[0]:
-            best += GAP_BONUS[1]
+        score = 0.0
+        if gap >= PAUSE_MIN:
+            score += min(PAUSE_MAX, gap / PAUSE_UNIT)
+        j = _speech_start(segments, i) if gap >= PAUSE_MIN else i
+        cue = 0.0
+        for k in range(i, j + 1):
+            syls = to_syllables(segments[k]["text"])[:START_CUE_HEAD]
+            for pat, sc in pats:
+                miss = 1 if len(pat) >= 4 else 0
+                if any(fuzzy_at(syls[m:], pat, miss) for m in range(len(syls))):
+                    cue = max(cue, sc)
+        # 停頓後 SKIP_WINDOW 秒內有招呼語（不是試音句）：從招呼語那句開始
+        k0 = j
+        if gap >= PAUSE_MIN:
+            for k in range(i, len(segments)):
+                if segments[k]["start"] - seg["start"] > SKIP_WINDOW:
+                    break
+                txt = segments[k]["text"]
+                if any(w in txt for w in GREETINGS) and not any(w in txt for w in META_WORDS):
+                    k0 = max(k, j) if k < j and _is_skippable(txt) else k
+                    syls = to_syllables(txt)[:START_CUE_HEAD]
+                    for pat, sc in pats:
+                        miss = 1 if len(pat) >= 4 else 0
+                        if any(fuzzy_at(syls[m:], pat, miss) for m in range(len(syls))):
+                            cue = max(cue, sc)
+                    break
+        # 起點後不久還在試音（「聽得到嗎」「可以開始了嗎」）：起點延到試音之後
+        k = k0
+        while k < len(segments) and segments[k]["start"] - segments[k0]["start"] <= META_LOOKAHEAD:
+            if any(w in segments[k]["text"] for w in META_WORDS) and k + 1 < len(segments):
+                k0 = _speech_start(segments, k + 1)
+                k = k0
+                continue
+            k += 1
+        score += cue
+        if score < BOUNDARY_MIN_SCORE:
+            continue
         out.append({
             "stageId": "*",
             "kind": "start",
             "time": seg["start"],
-            "startTime": seg["start"],
-            "segment": i,
-            "segmentStart": seg["start"],
-            "segmentEnd": seg["end"],
-            "score": round(best, 2),
-            "text": seg["text"],
+            "startTime": segments[k0]["start"],
+            "segment": k0,
+            "segmentStart": segments[k0]["start"],
+            "segmentEnd": segments[k0]["end"],
+            "score": round(score, 2),
+            "text": segments[k0]["text"],
         })
-    return out
+    # 同一個開始時間只留分數最高的
+    best: dict[float, dict] = {}
+    for c in out:
+        if c["startTime"] not in best or c["score"] > best[c["startTime"]]["score"]:
+            best[c["startTime"]] = c
+    return sorted(best.values(), key=lambda c: c["startTime"])
 
 
 def _py(words: list[str]) -> list[list[str]]:
@@ -177,7 +244,8 @@ def _mentions(stream: list[Syl], lo: int, hi: int) -> list[tuple[int, str, int |
 
 
 WINDOW = 12  # 環節名稱前後看幾個字
-ANNOUNCE_TO_START = 45.0  # 宣告後多久內的發言開頭算同一個環節（秒）
+ANNOUNCE_TO_START = 45.0  # 宣告後多久內的招呼語算同一個環節（秒）
+ANNOUNCE_LOOKAHEAD = 180.0  # 宣告後沒有馬上開始時，往後找下一個環節開始候選的範圍（秒）
 
 
 def score_stage(key: StageKey, mentions: list[tuple[int, str, int | None]], kind_at: int) -> float:
@@ -212,6 +280,51 @@ def score_stage(key: StageKey, mentions: list[tuple[int, str, int | None]], kind
 
 
 NEGATION = to_syllables("不是")
+RUN_BREAK = 15.0  # 停頓超過幾秒，算一段連續發言結束
+SUSTAINED = 30.0  # 宣告後的那句，後面要連續發言這麼久，才算環節馬上開始
+
+
+def speech_run(segments: list[dict], start: float) -> float:
+    """從 start 起連續發言多久：一路往後，直到停頓超過 RUN_BREAK 秒。"""
+    last = start
+    for seg in segments:
+        if seg["end"] <= start:
+            continue
+        if seg["start"] - last > RUN_BREAK:
+            break
+        last = max(last, seg["end"])
+    return last - start
+
+
+def _link_announcement(c: dict, segments: list[dict], starts: list[dict]) -> None:
+    """宣告之後，環節從哪裡開始：
+    1. 宣告後 ANNOUNCE_TO_START 秒內有招呼語（「謝謝主席」）：從那裡開始，加分；
+    2. 宣告後緊接著就有正式發言：從那句開始；
+    3. 否則（宣告後先閒聊、試音）：往後找下一個環節開始候選。
+    """
+    end = c["segmentEnd"]
+    greet = [s for s in starts if end - 0.5 <= s["startTime"] <= end + ANNOUNCE_TO_START
+             and any(w in s["text"] for w in GREETINGS)]
+    if greet:
+        c["startTime"] = greet[0]["startTime"]
+        c["score"] = round(c["score"] + greet[0]["score"], 2)
+        return
+    nxt = c["segment"] + 1
+    while (nxt + 1 < len(segments)
+           and segments[nxt]["start"] - segments[nxt - 1]["end"] < 2.0
+           and _is_announcement_tail(segments[nxt]["text"])):
+        nxt += 1
+    if (nxt < len(segments) and segments[nxt]["start"] - end < 5.0
+            and not _is_skippable(segments[nxt]["text"])
+            and speech_run(segments, segments[nxt]["start"]) >= SUSTAINED):
+        c["startTime"] = segments[nxt]["start"]
+        return
+    later = [s for s in starts if end < s["startTime"] <= end + ANNOUNCE_LOOKAHEAD]
+    if later:
+        c["startTime"] = later[0]["startTime"]
+        c["score"] = round(c["score"] + later[0]["score"], 2)
+        return
+    c["startTime"] = segments[nxt]["start"] if nxt < len(segments) else end
 _TAIL_WORDS = [w for ws in (*SIDE_WORDS.values(), *KIND_WORDS.values()) for w in ws] + ["分鐘", "分半", "計時", "響"]
 
 
@@ -247,7 +360,7 @@ def find_candidates(segments: list[dict], fmt: dict) -> list[dict]:
         for pat in _py(words):
             for at in find_all(stream, pat):
                 if [x.py for x in stream[max(0, at - 2):at]] == NEGATION:
-                    continue  # 「這不是質詢」
+                    continue  # 例如「這不算質詢」
                 lo, hi = max(0, at - WINDOW), min(len(stream), at + len(pat) + WINDOW)
                 mentions = _mentions(stream, lo, hi)
                 window_py = [s.py for s in stream[lo:hi]]
@@ -281,18 +394,5 @@ def find_candidates(segments: list[dict], fmt: dict) -> list[dict]:
     starts = find_start_cues(segments)
     announcements = list(best.values())
     for c in announcements:
-        # 宣告之後 ANNOUNCE_TO_START 秒內有發言開頭說法：環節從那裡開始，加分
-        follow = [s for s in starts
-                  if c["segmentEnd"] - 0.5 <= s["startTime"] <= c["segmentEnd"] + ANNOUNCE_TO_START]
-        if follow:
-            c["startTime"] = follow[0]["startTime"]
-            c["score"] = round(c["score"] + follow[0]["score"], 2)
-        else:
-            # 宣告的補充句（「反方三辯，三分半」）緊接在後，跳過
-            nxt = c["segment"] + 1
-            while (nxt + 1 < len(segments)
-                   and segments[nxt]["start"] - segments[nxt - 1]["end"] < 2.0
-                   and _is_announcement_tail(segments[nxt]["text"])):
-                nxt += 1
-            c["startTime"] = segments[nxt]["start"] if nxt < len(segments) else c["segmentEnd"]
+        _link_announcement(c, segments, starts)
     return sorted(announcements + starts, key=lambda c: (c["startTime"], c["stageId"]))

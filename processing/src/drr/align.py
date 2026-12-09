@@ -8,10 +8,12 @@
 
 from __future__ import annotations
 
-from .announce import find_candidates, parse_stage
+from .announce import find_candidates, parse_stage, speech_run
 from .package import Package, read_json, write_json
 
-MISS_PENALTY = 1.5  # 少對到一個環節扣的分
+MISS_PENALTY = 1.5  # 中間少對到一個環節扣的分
+EDGE_MISS_PENALTY = 1.0  # 開頭或結尾少對到（錄音晚開始、早結束很常見）
+RUN_FRACTION = 0.6  # 從環節起點起的連續發言，至少要有規定時長的幾成
 OVERHEAD = 20.0  # 每個環節之間大約的宣告與換場時間（秒）
 MIN_FRACTION = 0.5  # 環節至少用掉時長的幾成
 END_GRACE = 15.0  # 環節結束可以超過規定時長幾秒
@@ -38,8 +40,15 @@ def _gap_penalty(dt: float, durs: list[float]) -> float | None:
     return diff / 300.0
 
 
-def choose_anchors(stages: list[dict], candidates: list[dict]) -> dict[int, dict]:
-    """動態規劃：為每個環節選 0 或 1 個宣告候選，總分最高。回傳 {環節序號: 候選}。"""
+def choose_anchors(stages: list[dict], candidates: list[dict],
+                   segments: list[dict] | None = None,
+                   media_duration: float | None = None) -> dict[int, dict]:
+    """動態規劃：為每個環節選 0 或 1 個候選，總分最高。回傳 {環節序號: 候選}。
+
+    除了候選本身的分數，還看：
+    - 起點加上最短時長，不能超過錄音結尾；
+    - 從起點起的連續發言夠不夠長（自由辯論要 6 分鐘，這是分辨它最可靠的線索）。
+    """
     n = len(stages)
     durs = [stage_seconds(s) for s in stages]
     by_stage: dict[int, list[dict]] = {i: [] for i in range(n)}
@@ -51,24 +60,43 @@ def choose_anchors(stages: list[dict], candidates: list[dict]) -> dict[int, dict
         elif c["stageId"] in idx:
             by_stage[idx[c["stageId"]]].append(c)
 
+    runs: dict[float, float] = {}
+
+    def fit(i: int, c: dict) -> float | None:
+        """候選 c 當作環節 i 的起點，額外加減的分數；不可能就回傳 None。"""
+        if media_duration is not None and c["startTime"] + MIN_FRACTION * durs[i] > media_duration:
+            return None
+        if segments is None:
+            return 0.0
+        if c["startTime"] not in runs:
+            runs[c["startTime"]] = speech_run(segments, c["startTime"])
+        short = RUN_FRACTION * durs[i] - runs[c["startTime"]]
+        return -max(0.0, short) / 60.0
+
+    def miss(count: int, edge: bool) -> float:
+        return count * (EDGE_MISS_PENALTY if edge else MISS_PENALTY)
+
     # 節點 (i, k)：環節 i 選第 k 個候選
     best: dict[tuple[int, int], tuple[float, tuple[int, int] | None]] = {}
     for i in range(n):
         for k, c in enumerate(by_stage[i]):
-            top = (c["score"] - MISS_PENALTY * i, None)  # 前面環節都沒對到
+            bonus = fit(i, c)
+            if bonus is None:
+                continue
+            top = (c["score"] + bonus - miss(i, edge=True), None)  # 前面環節都沒對到
             for (j, kk), (val, _) in list(best.items()):
                 if j >= i:
                     continue
                 pen = _gap_penalty(c["startTime"] - by_stage[j][kk]["startTime"], durs[j:i])
                 if pen is None:
                     continue
-                v = val + c["score"] - pen - MISS_PENALTY * (i - j - 1)
+                v = val + c["score"] + bonus - pen - miss(i - j - 1, edge=False)
                 if v > top[0]:
                     top = (v, (j, kk))
             best[(i, k)] = top
     if not best:
         return {}
-    end = max(best, key=lambda node: best[node][0] - MISS_PENALTY * (n - 1 - node[0]))
+    end = max(best, key=lambda node: best[node][0] - miss(n - 1 - node[0], edge=True))
     chosen: dict[int, dict] = {}
     node: tuple[int, int] | None = end
     while node is not None:
@@ -82,7 +110,9 @@ def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) 
     n = len(stages)
     durs = [stage_seconds(s) for s in stages]
     candidates = find_candidates(segments, fmt)
-    anchors = choose_anchors(stages, candidates)
+    anchors = choose_anchors(stages, candidates, segments, media_duration)
+    # 整場都沒有聽到任何環節的宣告：環節身分只靠順序推得，全部標待確認
+    identity_known = any(c["kind"] == "announcement" for c in anchors.values())
 
     starts: list[float | None] = [None] * n
     for i, c in anchors.items():
@@ -151,10 +181,11 @@ def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) 
             "type": st["type"],
             "start": round(start, 2),
             "end": round(max(end, start), 2),
+            "duration": durs[i],  # 規定時長（秒）
             "speakers": speakers,
             # 依據：聽到宣告才算「宣告」；靠發言開頭說法定時間、照順序認環節，算「賽制」
             "basis": "announcement" if ann and ann["kind"] == "announcement" else "format",
-            "needsReview": (ann is None) or ann["score"] < REVIEW_SCORE,
+            "needsReview": (ann is None) or ann["score"] < REVIEW_SCORE or not identity_known,
             "evidence": (
                 {"kind": ann["kind"], "time": ann["segmentStart"], "score": ann["score"]}
                 if ann else None

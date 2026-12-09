@@ -130,7 +130,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
   const title = st.coach ? "教練意見" : stage ? stage.title : "（環節之間）";
   ctx.fillText(title, w / 2, 60 * u);
   if (stage && !st.coach) {
-    const dur = stage.type === "free" ? stage.end - stage.start : stage.end - stage.start;
+    const dur = stage.duration || stage.end - stage.start;
     ctx.font = `${28 * u}px ${FONT}`;
     ctx.fillStyle = COLORS.muted;
     ctx.fillText(`${fmtClock(st.t - stage.start)} / ${fmtClock(dur)}`, w / 2, 108 * u);
