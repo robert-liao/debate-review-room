@@ -271,4 +271,21 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// 開發用：?pkg=<檢討包絕對路徑> 直接用 Vite 讀本機檔案（唯讀，不能錄意見）。只在 npm run dev 有效。
+async function devLoad(path: string) {
+  const get = async (name: string) => fetch(`/@fs${path}/${name}`);
+  timeline = (await (await get("timeline.json")).json()) as Timeline;
+  transcript = (await (await get("transcript.json")).json()) as Transcript;
+  const c = await get("comments.json");
+  const isJson = c.ok && (c.headers.get("content-type") ?? "").includes("json");
+  comments = isJson ? ((await c.json()) as CommentsFile).comments : [];
+  audio.src = `/@fs${path}/audio.m4a`;
+  renderCommentList();
+  $("app").hidden = false;
+  say(`開發模式（唯讀）：${path}`);
+}
+const devPkg = new URLSearchParams(location.search).get("pkg");
+if (import.meta.env.DEV && devPkg) void devLoad(devPkg);
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__drr = { audio, state: () => ({ timeline, comments }) };
+
 requestAnimationFrame(frame);
