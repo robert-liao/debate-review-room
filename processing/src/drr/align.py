@@ -202,11 +202,32 @@ def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) 
     }
 
 
+def keep_manual(new: dict, old: dict) -> dict:
+    """重跑對齊時保留人工修正：人工改過的起訖、確認過的環節、人工標的換邊。"""
+    old_by_id = {s["id"]: s for s in old.get("stages", [])}
+    for st in new["stages"]:
+        o = old_by_id.get(st["id"])
+        if not o:
+            continue
+        if o.get("basis") == "manual":
+            for k in ("start", "end", "basis", "needsReview"):
+                st[k] = o[k]
+        elif o.get("needsReview") is False and st["needsReview"] and abs(o["start"] - st["start"]) < 1:
+            st["needsReview"] = False  # 有人確認過，起點也沒變
+        manual_turns = [x for x in o.get("turns", []) if x.get("basis") == "manual"]
+        if o.get("turns"):
+            st["turns"] = o["turns"] if manual_turns else st.get("turns", [])
+    return new
+
+
 def build_timeline(pkg: Package, transcript_name: str = "transcript.json") -> dict:
     from .convert import PLAYBACK, probe_duration
 
     segments = read_json(pkg.root / transcript_name)["segments"]
     duration = probe_duration(pkg.root / PLAYBACK)
     tl = build_timeline_data(segments, pkg.format(), duration)
-    write_json(pkg.root / "timeline.json", tl)
+    path = pkg.root / "timeline.json"
+    if path.exists():
+        tl = keep_manual(tl, read_json(path))
+    write_json(path, tl)
     return tl

@@ -1,5 +1,6 @@
 // 檢討台：開檢討包、播放、發言標示、錄教練意見。
-import { drawFrame, type FrameState } from "./render.ts";
+import { confirmStage, findReview, markTurn, moveStageStart, nearestStageIndex, stageIndexAt } from "./edit.ts";
+import { drawFrame, timelineBarGeometry, type FrameState } from "./render.ts";
 import {
   backupAll, backupDelete, backupPut, readFile, readJson, removeFile, writeBlob, writeJson,
 } from "./storage.ts";
@@ -25,6 +26,11 @@ let recorder: MediaRecorder | undefined;
 let recordStart = 0;
 let recordAt = 0;
 let chunks: Blob[] = [];
+let rerecordTarget: CoachComment | undefined;
+
+// 人工修正：復原用的歷史、拖動中的預覽
+const undoStack: Timeline[] = [];
+let drag: { index: number; preview?: Timeline; moved: boolean } | undefined;
 
 function say(msg: string) {
   status.textContent = msg;
@@ -103,13 +109,15 @@ function pickMime(): { mime: string; ext: string } {
   return { mime: "", ext: "webm" };
 }
 
-async function toggleRecord() {
+async function toggleRecord(target?: CoachComment) {
   if (recorder) {
     recorder.stop();
     return;
   }
   audio.pause();
-  recordAt = audio.currentTime;
+  rerecordTarget = target;
+  if (target) audio.currentTime = target.time;
+  recordAt = target ? target.time : audio.currentTime;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const { mime, ext } = pickMime();
   recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -119,27 +127,32 @@ async function toggleRecord() {
     stream.getTracks().forEach((t) => t.stop());
     const blob = new Blob(chunks, { type: recorder?.mimeType || mime });
     recorder = undefined;
-    const id = `c-${Date.now()}`;
+    const old = rerecordTarget;
+    rerecordTarget = undefined;
+    const id = old ? old.id : `c-${Date.now()}`;
     const c: CoachComment = {
       id,
       time: Math.round(recordAt * 100) / 100,
-      file: `comments/${id}.${ext}`,
+      // 重錄用新檔名，避免瀏覽器拿到舊檔的快取
+      file: `comments/${id}-${Date.now()}.${ext}`,
       duration: Math.round(((performance.now() - recordStart) / 1000) * 100) / 100,
       text: "",
       createdAt: new Date().toISOString(),
     };
     // 先存瀏覽器，再寫回資料夾
     await backupPut(`${pkgName}/${id}`, { comment: c, blob });
+    comments = comments.filter((x) => x.id !== id);
     comments.push(c);
     await writeBlob(dir!, c.file, blob);
     await saveComments();
     await backupDelete(`${pkgName}/${id}`);
+    if (old) await removeFile(dir!, old.file).catch(() => undefined);
     renderCommentList();
-    say(`已存教練意見（${fmt(c.time)}，${c.duration.toFixed(1)} 秒）`);
+    say(`${old ? "已重錄" : "已存"}教練意見（${fmt(c.time)}，${c.duration.toFixed(1)} 秒）`);
   };
   recordStart = performance.now();
   recorder.start();
-  say("錄音中…再按一次 R 結束");
+  say(target ? `重錄 ${fmt(target.time)} 的意見中…再按一次 R 結束` : "錄音中…再按一次 R 結束");
 }
 
 async function restoreBackups() {
@@ -148,7 +161,8 @@ async function restoreBackups() {
   for (const [key, value] of await backupAll()) {
     if (!key.startsWith(`${pkgName}/`)) continue;
     const { comment, blob } = value as { comment: CoachComment; blob: Blob };
-    if (!comments.some((c) => c.id === comment.id)) comments.push(comment);
+    comments = comments.filter((c) => c.id !== comment.id);
+    comments.push(comment);
     await writeBlob(dir, comment.file, blob);
     await backupDelete(key);
     restored++;
@@ -197,10 +211,13 @@ function renderCommentList() {
     const play = document.createElement("button");
     play.textContent = "播放意見";
     play.onclick = () => playComment(c);
+    const redo = document.createElement("button");
+    redo.textContent = "重錄";
+    redo.onclick = () => toggleRecord(c).catch((e) => say(String(e)));
     const del = document.createElement("button");
     del.textContent = "刪除";
     del.onclick = () => deleteComment(c);
-    li.append(label, go, play, del);
+    li.append(label, go, play, redo, del);
     ul.append(li);
   }
 }
@@ -210,7 +227,8 @@ function frame() {
   if (timeline) {
     const st: FrameState = {
       t: audio.currentTime,
-      timeline,
+      timeline: drag?.preview ?? timeline,
+      editing: true,
       transcript,
       comments,
       showSubtitles,
@@ -225,17 +243,105 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-function seekFromCanvas(e: MouseEvent) {
-  if (!timeline) return;
+// ── 人工修正
+async function saveTimeline() {
+  if (!dir || !timeline) return false;
+  await writeJson(dir, "timeline.json", timeline);
+  return true;
+}
+
+function applyEdit(next: Timeline | undefined, msg: string) {
+  if (!next || !timeline) return;
+  undoStack.push(timeline);
+  if (undoStack.length > 100) undoStack.shift();
+  timeline = next;
+  saveTimeline()
+    .then((saved) => say(saved ? msg : `${msg}（開發模式：沒有寫回檔案）`))
+    .catch((e) => say(`寫回 timeline.json 失敗：${e}`));
+}
+
+function undo() {
+  const prev = undoStack.pop();
+  if (!prev) return say("沒有可以復原的修改");
+  timeline = prev;
+  saveTimeline().then(() => say("已復原上一個修改")).catch((e) => say(String(e)));
+}
+
+/** 畫布座標 → 時間；不在時間軸上就回傳 undefined */
+function canvasPoint(e: MouseEvent) {
   const r = canvas.getBoundingClientRect();
   const x = ((e.clientX - r.left) / r.width) * canvas.width;
   const y = ((e.clientY - r.top) / r.height) * canvas.height;
-  const u = canvas.height / 720;
-  if (y < canvas.height - 100 * u) return; // 只有點時間軸才跳
-  const x0 = 40 * u;
-  const x1 = canvas.width - 40 * u;
-  const t = ((x - x0) / (x1 - x0)) * timeline.duration;
-  audio.currentTime = Math.min(Math.max(0, t), timeline.duration);
+  const g = timelineBarGeometry(canvas.width, canvas.height);
+  const onBar = y >= g.y - 20 * g.u && y <= g.y + g.barH + 20 * g.u;
+  const t = ((x - g.x0) / (g.x1 - g.x0)) * (timeline?.duration ?? 0);
+  return { x, onBar, t: Math.min(Math.max(0, t), timeline?.duration ?? 0), g };
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (!timeline) return;
+  const p = canvasPoint(e);
+  if (!p.onBar) return;
+  // 點在環節起點刻度附近（8 像素內）：拖動起點；否則跳轉
+  const X = (t: number) => p.g.x0 + ((p.g.x1 - p.g.x0) * t) / timeline!.duration;
+  const index = timeline.stages.findIndex((s) => Math.abs(X(s.start) - p.x) <= 8 * p.g.u);
+  if (index >= 0) {
+    drag = { index, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+  } else {
+    audio.currentTime = p.t;
+  }
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!drag || !timeline) return;
+  const p = canvasPoint(e);
+  drag.moved = true;
+  drag.preview = moveStageStart(timeline, drag.index, p.t);
+});
+
+canvas.addEventListener("pointerup", (e) => {
+  if (!drag || !timeline) return;
+  const d = drag;
+  drag = undefined;
+  if (!d.moved) {
+    audio.currentTime = timeline.stages[d.index].start;
+    return;
+  }
+  const t = canvasPoint(e).t;
+  const st = timeline.stages[d.index];
+  applyEdit(moveStageStart(timeline, d.index, t), `已把「${st.title}」的起點改到 ${fmt(t)}`);
+  audio.currentTime = t;
+});
+
+function markStageStart() {
+  if (!timeline) return;
+  const t = audio.currentTime;
+  const i = nearestStageIndex(timeline, t);
+  const st = timeline.stages[i];
+  applyEdit(moveStageStart(timeline, i, t), `已把「${st.title}」的起點改到 ${fmt(t)}（Ctrl/⌘＋Z 復原）`);
+}
+
+function confirmCurrent() {
+  if (!timeline) return;
+  const i = stageIndexAt(timeline, audio.currentTime);
+  if (i < 0) return say("此刻不在任何環節裡");
+  applyEdit(confirmStage(timeline, i), `已確認「${timeline.stages[i].title}」`);
+}
+
+function jumpReview(dirn: 1 | -1) {
+  if (!timeline) return;
+  const st = findReview(timeline, audio.currentTime, dirn);
+  if (!st) return say(dirn === 1 ? "後面沒有待確認的環節了" : "前面沒有待確認的環節了");
+  audio.currentTime = Math.max(0, st.start - 3);
+  say(`待確認：「${st.title}」，從起點前 3 秒開始`);
+}
+
+function turnMark(side: "pro" | "con") {
+  if (!timeline) return;
+  const next = markTurn(timeline, audio.currentTime, side);
+  if (!next) return say("← → 只在自由辯論中用來標換邊");
+  applyEdit(next, `已標記：${fmt(audio.currentTime)} 換${timeline.sideLabels[side]}發言`);
 }
 
 function togglePlay() {
@@ -255,7 +361,6 @@ $("saveMatch").onclick = () => saveMatch().catch((e) => say(String(e)));
 $<HTMLSelectElement>("speed").onchange = (e) =>
   (audio.playbackRate = Number((e.target as HTMLSelectElement).value));
 $<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTMLInputElement).checked);
-canvas.addEventListener("click", seekFromCanvas);
 
 document.addEventListener("keydown", (e) => {
   if (!timeline || (e.target as HTMLElement).tagName === "INPUT") return;
@@ -268,6 +373,24 @@ document.addEventListener("keydown", (e) => {
     audio.currentTime = Math.min(timeline.duration, audio.currentTime + 10);
   } else if (e.key === "r" || e.key === "R") {
     toggleRecord().catch((err) => say(String(err)));
+  } else if ((e.key === "z" || e.key === "Z") && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    undo();
+  } else if (e.key === "n" || e.key === "N") {
+    markStageStart();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    confirmCurrent();
+  } else if (e.key === "]") {
+    jumpReview(1);
+  } else if (e.key === "[") {
+    jumpReview(-1);
+  } else if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    turnMark("pro");
+  } else if (e.key === "ArrowRight") {
+    e.preventDefault();
+    turnMark("con");
   }
 });
 

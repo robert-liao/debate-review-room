@@ -30,6 +30,16 @@ export interface FrameState {
   coach?: { comment: CoachComment; elapsed: number };
   /** 正在錄教練意見 */
   recording?: boolean;
+  /** 檢討台才畫的修正輔助（環節起點刻度、人工標示）；輸出影片不畫 */
+  editing?: boolean;
+}
+
+/** 時間軸的位置，檢討台點擊、拖動時要用同一組數字 */
+export function timelineBarGeometry(w: number, h: number) {
+  const u = h / 720;
+  const x0 = 40 * u;
+  const x1 = w - 40 * u;
+  return { u, x0, x1, y: h - 80 * u, barH: 26 * u };
 }
 
 export function stageAt(tl: Timeline, t: number): TimelineStage | undefined {
@@ -134,10 +144,14 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
     ctx.font = `${28 * u}px ${FONT}`;
     ctx.fillStyle = COLORS.muted;
     ctx.fillText(`${fmtClock(st.t - stage.start)} / ${fmtClock(dur)}`, w / 2, 108 * u);
-    if (stage.needsReview) {
+    if (st.editing && stage.needsReview) {
       ctx.fillStyle = COLORS.review;
       ctx.font = `${20 * u}px ${FONT}`;
       ctx.fillText("待確認", w / 2, 140 * u);
+    } else if (st.editing && stage.basis === "manual") {
+      ctx.fillStyle = COLORS.muted;
+      ctx.font = `${20 * u}px ${FONT}`;
+      ctx.fillText("已人工修正", w / 2, 140 * u);
     }
   }
 
@@ -200,19 +214,30 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
 
 function drawTimelineBar(ctx: CanvasRenderingContext2D, w: number, h: number, st: FrameState, u: number) {
   const tl = st.timeline;
-  const x0 = 40 * u;
-  const x1 = w - 40 * u;
-  const y = h - 80 * u;
-  const barH = 26 * u;
+  const { x0, x1, y, barH } = timelineBarGeometry(w, h);
   const total = tl.duration || 1;
   const X = (t: number) => x0 + ((x1 - x0) * t) / total;
 
   ctx.fillStyle = COLORS.panel;
   ctx.fillRect(x0, y, x1 - x0, barH);
   for (const s of tl.stages) {
+    ctx.globalAlpha = st.editing && s.needsReview ? 0.55 : 0.9;
     ctx.fillStyle = stageColor(s);
-    ctx.globalAlpha = s.needsReview ? 0.55 : 0.9;
     ctx.fillRect(X(s.start), y, Math.max(1, X(s.end) - X(s.start)), barH);
+    // 自由辯論：下半部依換邊畫出哪一方在講
+    if (s.type === "free" && s.turns?.length) {
+      s.turns.forEach((turn, k) => {
+        const end = k + 1 < s.turns!.length ? s.turns![k + 1].start : s.end;
+        ctx.fillStyle = turn.side === "pro" ? COLORS.pro : COLORS.con;
+        ctx.fillRect(X(turn.start), y + barH / 2, Math.max(1, X(end) - X(turn.start)), barH / 2);
+      });
+    }
+    if (st.editing) {
+      // 環節起點的刻度：可以拖
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = s.needsReview ? COLORS.review : "#d0d4dc";
+      ctx.fillRect(X(s.start) - 1, y - 5 * (barH / 26), 2, barH + 10 * (barH / 26));
+    }
   }
   ctx.globalAlpha = 1;
   // 教練意見

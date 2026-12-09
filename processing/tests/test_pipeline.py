@@ -132,3 +132,18 @@ def test_recording_starts_late():
     assert tl["notRecorded"] == ["pro1", "conCx1"]
     for st in tl["stages"]:
         assert abs(st["start"] - truth[st["id"]]) < 5, st
+
+
+def test_realign_keeps_manual_edits():
+    from drr.align import keep_manual
+
+    segs, truth, total = synth()
+    old = build_timeline_data(segs, FMT, total)
+    old["stages"][1]["start"] = 123.0
+    old["stages"][1]["basis"] = "manual"
+    old["stages"][1]["needsReview"] = False
+    old["stages"][10]["turns"] = [{"start": 1.0, "side": "con", "basis": "manual"}]
+    new = keep_manual(build_timeline_data(segs, FMT, total), old)
+    assert new["stages"][1]["start"] == 123.0 and new["stages"][1]["basis"] == "manual"
+    assert new["stages"][10]["turns"][0]["basis"] == "manual"
+    assert new["stages"][2]["basis"] != "manual"
