@@ -21,7 +21,7 @@ const [cmd, pkg, answerFile] = process.argv.slice(2);
 const viaIdx = process.argv.indexOf("--via");
 const via = viaIdx > 0 ? process.argv[viaIdx + 1] : "AI";
 if (!cmd || !pkg) {
-  console.error("用法：node scripts/agent.ts pack <檢討包> | import <檢討包> <回答檔> [--via 名稱]");
+  console.error("用法：node scripts/agent.ts pack <檢討包> | import <檢討包> <回答檔> [--via 名稱] | run <檢討包> --via codex|claude|agy");
   process.exit(1);
 }
 const tlPath = join(pkg, "timeline.json");
