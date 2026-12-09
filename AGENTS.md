@@ -12,6 +12,7 @@
 | 寫程式、改流程 | 再讀 `docs/architecture.md` |
 | 要做決定、問進度 | `docs/decisions.md`（已決定、暫行、待決）與 `docs/roadmap.md`（階段與驗收） |
 | 加或改賽制 | `formats/README.md` |
+| 使用者要處理錄音、跑 AI 檢查、輸出影片等操作 | `.claude/skills/review-room/SKILL.md`（照步驟做） |
 
 ## 規則
 
