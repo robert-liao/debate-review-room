@@ -19,6 +19,28 @@ DEFAULT_MODEL = "turbo"
 _s2tw = OpenCC("s2twp")
 
 
+# Whisper 在靜音時常見的幻覺：影片頻道式的結語、字幕來源說明
+HALLUCINATION_PHRASES = ["點贊", "打賞", "字幕由", "字幕提供", "Amara", "明鏡與點點"]
+REPEAT_MIN = 3  # 同一句連續出現幾次以上算幻覺，只留第一句
+
+
+def clean_segments(segments: list[dict]) -> tuple[list[dict], int]:
+    """過濾語音辨識幻覺。回傳（過濾後的句子, 刪掉幾句）。"""
+    out: list[dict] = []
+    i = 0
+    while i < len(segments):
+        j = i
+        text = segments[i]["text"].strip()
+        while j + 1 < len(segments) and segments[j + 1]["text"].strip() == text:
+            j += 1
+        out.append(segments[i])
+        if j - i + 1 < REPEAT_MIN:
+            out.extend(segments[i + 1:j + 1])
+        i = j + 1
+    out = [s for s in out if not any(p in s["text"] for p in HALLUCINATION_PHRASES)]
+    return out, len(segments) - len(out)
+
+
 def build_prompt(match: dict, fmt: dict) -> str:
     """給 Whisper 的提示：辯題、隊名、賽制用語。用正體中文，也引導輸出正體。"""
     parts = [f"這是一場{fmt['name']}辯論練習賽。"]
@@ -62,9 +84,11 @@ def transcribe(pkg: Package, model: str = DEFAULT_MODEL, out_name: str = "transc
             "end": round(seg["end"], 2),
             "text": text,
         })
+    segments, removed = clean_segments(segments)
     data = {
         "model": MODELS.get(model, model),
         "processingSeconds": round(elapsed, 1),
+        "removedHallucinations": removed,
         "segments": segments,
     }
     write_json(pkg.root / out_name, data)
@@ -97,3 +121,18 @@ def transcribe_comments(pkg: Package, model: str = DEFAULT_MODEL, force: bool = 
         done += 1
     write_json(path, data)
     return done
+
+
+def clean_transcript(pkg: Package) -> int:
+    """已經做好的檢討包：過濾逐字稿的幻覺，原檔備份到 work/transcript.raw.json。"""
+    from .package import read_json
+
+    path = pkg.root / "transcript.json"
+    data = read_json(path)
+    backup = pkg.work / "transcript.raw.json"
+    if not backup.exists():
+        write_json(backup, data)
+    data["segments"], removed = clean_segments(data["segments"])
+    data["removedHallucinations"] = data.get("removedHallucinations", 0) + removed
+    write_json(path, data)
+    return removed

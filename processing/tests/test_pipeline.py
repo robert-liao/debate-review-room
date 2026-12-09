@@ -147,3 +147,13 @@ def test_realign_keeps_manual_edits():
     assert new["stages"][1]["start"] == 123.0 and new["stages"][1]["basis"] == "manual"
     assert new["stages"][10]["turns"][0]["basis"] == "manual"
     assert new["stages"][2]["basis"] != "manual"
+
+
+def test_clean_segments_drops_repeats_and_outros():
+    from drr.transcribe import clean_segments
+
+    segs = [{"start": i, "end": i + 1, "text": t} for i, t in enumerate(
+        ["開始", "好", "好", "我就是", "我就是", "我就是", "我就是", "結束", "請點贊訂閱"])]
+    out, removed = clean_segments(segs)
+    assert [s["text"] for s in out] == ["開始", "好", "好", "我就是", "結束"]
+    assert removed == 4

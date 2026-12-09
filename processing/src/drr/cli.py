@@ -77,6 +77,13 @@ def cmd_comments(args: argparse.Namespace) -> None:
     print(f"轉了 {n} 則教練意見")
 
 
+def cmd_clean(args: argparse.Namespace) -> None:
+    from .transcribe import clean_transcript
+
+    n = clean_transcript(Package(args.package))
+    print(f"刪掉 {n} 句語音辨識幻覺（原檔備份在 work/transcript.raw.json）")
+
+
 def cmd_voice(args: argparse.Namespace) -> None:
     from .voice import free_debate_turns
 
@@ -150,6 +157,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--model", default="turbo")
     s.add_argument("--force", action="store_true", help="已經有文字的也重轉")
     s.set_defaults(func=cmd_comments)
+
+    s = sub.add_parser("clean", help="過濾逐字稿裡的語音辨識幻覺（新的處理會自動過濾）")
+    s.add_argument("package")
+    s.set_defaults(func=cmd_clean)
 
     s = sub.add_parser("voice", help="第 2 層：用聲紋判斷自由辯論的換邊（需要 uv sync --group voice）")
     s.add_argument("package")
