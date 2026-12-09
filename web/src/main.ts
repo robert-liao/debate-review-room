@@ -129,6 +129,8 @@ async function toggleRecord(target?: CoachComment) {
     recorder = undefined;
     const old = rerecordTarget;
     rerecordTarget = undefined;
+    // 一般錄意見：錄完接著播比賽（暫停、講評、繼續）。重錄：停在原地
+    if (!old) void audio.play().catch(() => undefined);
     const id = old ? old.id : `c-${Date.now()}`;
     const c: CoachComment = {
       id,
@@ -139,16 +141,24 @@ async function toggleRecord(target?: CoachComment) {
       text: "",
       createdAt: new Date().toISOString(),
     };
-    // 先存瀏覽器，再寫回資料夾
-    await backupPut(`${pkgName}/${id}`, { comment: c, blob });
-    comments = comments.filter((x) => x.id !== id);
-    comments.push(c);
-    await writeBlob(dir!, c.file, blob);
-    await saveComments();
-    await backupDelete(`${pkgName}/${id}`);
-    if (old) await removeFile(dir!, old.file).catch(() => undefined);
-    renderCommentList();
-    say(`${old ? "已重錄" : "已存"}教練意見（${fmt(c.time)}，${c.duration.toFixed(1)} 秒）`);
+    try {
+      comments = comments.filter((x) => x.id !== id);
+      comments.push(c);
+      renderCommentList();
+      if (!dir) {
+        say("開發模式：意見只留在這個分頁，沒有寫回資料夾");
+        return;
+      }
+      // 先存瀏覽器，再寫回資料夾
+      await backupPut(`${pkgName}/${id}`, { comment: c, blob });
+      await writeBlob(dir, c.file, blob);
+      await saveComments();
+      await backupDelete(`${pkgName}/${id}`);
+      if (old) await removeFile(dir, old.file).catch(() => undefined);
+      say(`${old ? "已重錄" : "已存"}教練意見（${fmt(c.time)}，${c.duration.toFixed(1)} 秒）`);
+    } catch (e) {
+      say(`教練意見存檔失敗（瀏覽器裡有備份，下次開啟會補回）：${e}`);
+    }
   };
   recordStart = performance.now();
   recorder.start();
@@ -353,6 +363,11 @@ function togglePlay() {
 }
 
 // ── 綁定
+// 按過的按鈕不留焦點，快捷鍵才不會被按鈕吃掉
+document.addEventListener("click", (e) => {
+  const el = e.target as HTMLElement;
+  if (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && el.type === "checkbox")) el.blur();
+});
 $("openBtn").onclick = () => openPackage().catch((e) => say(String(e)));
 $("playBtn").onclick = togglePlay;
 $("backBtn").onclick = () => (audio.currentTime = Math.max(0, audio.currentTime - 10));
@@ -362,37 +377,50 @@ $<HTMLSelectElement>("speed").onchange = (e) =>
   (audio.playbackRate = Number((e.target as HTMLSelectElement).value));
 $<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTMLInputElement).checked);
 
-document.addEventListener("keydown", (e) => {
-  if (!timeline || (e.target as HTMLElement).tagName === "INPUT") return;
-  if (e.code === "Space") {
+function isTyping(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  return el instanceof HTMLInputElement && ["text", "search", "number", ""].includes(el.type);
+}
+
+// 快捷鍵：用實體按鍵（e.code），注音輸入法開著也能用；焦點在按鈕、勾選框、選單上也照樣接管
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!timeline || isTyping(document.activeElement)) return;
+    if (e.metaKey || e.ctrlKey) {
+      if (e.code === "KeyZ") {
+        e.preventDefault();
+        undo();
+      }
+      return;
+    }
+    const actions: Record<string, () => void> = {
+      Space: togglePlay,
+      KeyJ: () => (audio.currentTime = Math.max(0, audio.currentTime - 10)),
+      KeyL: () => (audio.currentTime = Math.min(timeline!.duration, audio.currentTime + 10)),
+      KeyR: () => void toggleRecord().catch((err) => say(String(err))),
+      KeyN: markStageStart,
+      Enter: confirmCurrent,
+      NumpadEnter: confirmCurrent,
+      BracketRight: () => jumpReview(1),
+      BracketLeft: () => jumpReview(-1),
+      ArrowLeft: () => turnMark("pro"),
+      ArrowRight: () => turnMark("con"),
+    };
+    const act = actions[e.code];
+    if (!act) return;
     e.preventDefault();
-    togglePlay();
-  } else if (e.key === "j" || e.key === "J") {
-    audio.currentTime = Math.max(0, audio.currentTime - 10);
-  } else if (e.key === "l" || e.key === "L") {
-    audio.currentTime = Math.min(timeline.duration, audio.currentTime + 10);
-  } else if (e.key === "r" || e.key === "R") {
-    toggleRecord().catch((err) => say(String(err)));
-  } else if ((e.key === "z" || e.key === "Z") && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    undo();
-  } else if (e.key === "n" || e.key === "N") {
-    markStageStart();
-  } else if (e.key === "Enter") {
-    e.preventDefault();
-    confirmCurrent();
-  } else if (e.key === "]") {
-    jumpReview(1);
-  } else if (e.key === "[") {
-    jumpReview(-1);
-  } else if (e.key === "ArrowLeft") {
-    e.preventDefault();
-    turnMark("pro");
-  } else if (e.key === "ArrowRight") {
-    e.preventDefault();
-    turnMark("con");
-  }
-});
+    e.stopPropagation();
+    // 讓按鈕、勾選框、選單放開焦點，避免它們也被空白鍵或 Enter 觸發
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    }
+    if (e.repeat && (e.code === "KeyR" || e.code === "Space")) return;
+    act();
+  },
+  { capture: true },
+);
 
 // 開發用：?pkg=<檢討包絕對路徑> 直接用 Vite 讀本機檔案（唯讀，不能錄意見）。只在 npm run dev 有效。
 async function devLoad(path: string) {
