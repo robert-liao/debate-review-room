@@ -75,7 +75,7 @@ async function openPackage() {
   say(`已開啟 ${pkgName}`);
 }
 
-// ── 場次資訊（辯題、隊名可留空，D-020）
+// ── 場次資訊（辯題、隊名可留空）
 function fillMatchForm() {
   $<HTMLInputElement>("topic").value = match?.topic ?? "";
   $<HTMLInputElement>("proTeam").value = match?.teams.pro ?? "";
@@ -404,7 +404,7 @@ $<HTMLSelectElement>("speed").onchange = (e) =>
   (audio.playbackRate = Number((e.target as HTMLSelectElement).value));
 $<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTMLInputElement).checked);
 
-// ── AI 檢查（D-031）
+// ── AI 檢查
 function matchName(): string {
   return pkgName || (devPkg ?? "").split("/").filter(Boolean).pop() || "場次";
 }

@@ -24,3 +24,10 @@ node_modules/
 dist/
 .env
 .DS_Store
+
+# 內部過程紀錄（決策、開發路線、實驗報告）放在私人 repo，公開 repo 不收。
+# 本機可以用符號連結指向私人 repo 的同名檔案（見 AGENTS.md）。
+docs/decisions.md
+docs/roadmap.md
+docs/experiments/
+docs/self-decisions.md

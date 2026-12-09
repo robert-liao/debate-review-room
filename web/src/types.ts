@@ -7,7 +7,7 @@ export interface Speaker {
   position: number;
 }
 
-// agent：AI 檢查修正過（D-031）
+// agent：AI 檢查修正過
 export type Basis = "announcement" | "format" | "voice" | "manual" | "agent";
 
 export interface TimelineStage {
@@ -21,7 +21,7 @@ export interface TimelineStage {
   speakers: Speaker[];
   basis: Basis;
   needsReview: boolean;
-  /** AI 檢查的理由（D-031） */
+  /** AI 檢查的理由 */
   agentNote?: string;
   /** AI 改起點前，規則原本給的起點與依據（還原用） */
   ruleStart?: number;

@@ -45,8 +45,8 @@ flowchart LR
 
 ## 狀態
 
-- **第 1 階段技術驗證**：處理流程、檢討台、輸出影片都能跑；三場真實練習賽的結果見[報告](docs/experiments/2026-12-09-phase1.md)與 [AI 檢查的比較](docs/experiments/2026-12-09-ai-check.md)。
-- **還沒做**：檢討台放上網（現在要在電腦上開）、檢討包怎麼交給教練（[待決 D-015](docs/decisions.md)）。見[開發路線](docs/roadmap.md)。
+- **技術驗證中**：處理流程、檢討台、輸出影片都能跑，已用三場真實練習賽驗證。
+- **還沒做**：檢討台放上網（現在要在電腦上開）、檢討包怎麼交給教練。
 
 ## 文件
 
@@ -54,11 +54,8 @@ flowchart LR
 |---|---|
 | [docs/guide-web.md](docs/guide-web.md) | 使用說明：檢討台網頁（一般使用者） |
 | [docs/guide-agent.md](docs/guide-agent.md) | 使用說明：用 AI 代理操作（skill） |
-| [docs/roadmap.md](docs/roadmap.md) | 開發路線與各階段驗收 |
-| [docs/decisions.md](docs/decisions.md) | 已決定、暫行與待決的事項 |
 | [docs/domain-model.md](docs/domain-model.md) | 名詞與檢討包格式 |
 | [docs/architecture.md](docs/architecture.md) | 處理流程、AI 檢查、檢討台與輸出的做法 |
-| [docs/experiments/](docs/experiments/) | 技術驗證報告（只有數字與結論） |
 | [formats/README.md](formats/README.md) | 賽制檔 |
 
 ## 隱私

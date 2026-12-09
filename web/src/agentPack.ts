@@ -1,4 +1,4 @@
-// AI 檢查（D-031）：匯出一個 Markdown 檔給使用者自己的 AI，再把 AI 的回答匯入。
+// AI 檢查：匯出一個 Markdown 檔給使用者自己的 AI，再把 AI 的回答匯入。
 // 純函式：檢討台與命令列共用。判斷規則（skill）放在 agent-skill.md，由呼叫的一方讀進來傳入。
 
 import { moveStageStart } from "./edit.ts";

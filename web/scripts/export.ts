@@ -49,7 +49,7 @@ if (!pkg || !["full", "highlight"].includes(mode)) {
   process.exit(1);
 }
 const FPS = arg("--fps", 10);
-const LEAD = arg("--lead", 30); // 精華版每則意見前帶幾秒比賽（D-014）
+const LEAD = arg("--lead", 30); // 精華版每則意見前帶幾秒比賽
 const W = 1280;
 const H = 720;
 

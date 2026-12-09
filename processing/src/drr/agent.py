@@ -1,4 +1,4 @@
-"""AI 代理在對話裡檢查待確認用的工具（.claude/skills/review-room/SKILL.md，D-031、D-032）。
+"""AI 代理在對話裡檢查待確認用的工具（.claude/skills/review-room/SKILL.md）。
 
 - review_context：把待確認環節的線索與起點前後的逐字稿整理成文字，給代理讀。
 - set_stage：代理的判斷寫回 timeline.json，依據記為 agent，附理由。
@@ -71,7 +71,7 @@ def set_stage(pkg: Package, stage_id: str, start: float | None, note: str, sure:
     i = idx[stage_id]
     st = tl["stages"][i]
     if start is not None and abs(start - st["start"]) > 0.3:
-        # 記下規則原本的起點與依據，檢討台的「還原」會用到（D-031）
+        # 記下規則原本的起點與依據，檢討台的「還原」會用到
         st.setdefault("ruleStart", st["start"])
         st.setdefault("ruleBasis", st["basis"])
         prev = tl["stages"][i - 1] if i else None

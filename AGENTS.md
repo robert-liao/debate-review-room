@@ -10,7 +10,7 @@
 |---|---|
 | 所有任務 | `docs/domain-model.md`：名詞與檢討包格式。文件、程式、介面文字都用這裡的名詞；名詞變動先改這份 |
 | 寫程式、改流程 | 再讀 `docs/architecture.md` |
-| 要做決定、問進度 | `docs/decisions.md`（已決定、暫行、待決）與 `docs/roadmap.md`（階段與驗收） |
+| 要做決定、問進度 | `docs/decisions.md`（已決定、暫行、待決）與 `docs/roadmap.md`（階段與驗收）：**不在公開 repo**，見下方「內部文件」 |
 | 加或改賽制 | `formats/README.md` |
 | 使用者要處理錄音、跑 AI 檢查、輸出影片等操作 | `.claude/skills/review-room/SKILL.md`（照步驟做） |
 
@@ -18,10 +18,18 @@
 
 - 文件、介面文字、對話與進度回報都用台灣正體中文。
 - **這是公開 repo。** 練習賽的錄音、錄影、逐字稿、教練意見、辯士與教練姓名、私人連結（雲端硬碟等）一律不進 repo。本機測試資料放 `data/`（git 忽略）。commit 前看一次 `git status`，確認沒有這類檔案。
-- 實驗報告只寫數字與結論，不貼逐字稿內容。
+- 實驗報告只寫數字與結論，不貼逐字稿內容；實驗報告放私人 repo。
 - commit 作者用 GitHub 帳號名稱與 noreply 信箱（已用 `git config --local` 設定；換電腦或重新 clone 要重設）。
 - 賽制細節寫在 `formats/` 的賽制檔，不寫死在程式裡。
 - 賽制規則以使用者提供的規則文件為準；網路上找到的規則可能是舊版。
+
+## 內部文件
+
+決策紀錄（`docs/decisions.md`）、開發路線（`docs/roadmap.md`）、實驗報告（`docs/experiments/`）是內部過程紀錄，**正本在私人 repo**（`debate-review-room-self`），公開 repo 用 git 忽略、不收。
+
+- 本機兩個 repo 放在一起時，公開 repo 的這幾個路徑是指向私人 repo 的符號連結，照常讀寫即可；寫完到私人 repo commit。
+- 沒有私人 repo 的人：這幾份不存在。需要決策時問使用者；技術做法的結論寫進 `docs/architecture.md`，名詞與格式寫進 `docs/domain-model.md`。
+- 公開 repo 的文件與程式註解不要寫決策編號（D-0xx），也不要連到這幾份。
 
 ## 決策與分工
 

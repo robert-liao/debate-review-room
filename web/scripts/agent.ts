@@ -1,4 +1,4 @@
-// AI 檢查的命令列版（D-031）：和檢討台共用同一份匯出與匯入程式。
+// AI 檢查的命令列版：和檢討台共用同一份匯出與匯入程式。
 //
 //   node scripts/agent.ts pack <檢討包>                     → 印出匯出檔（Markdown）
 //   node scripts/agent.ts import <檢討包> <回答檔> [--via 名稱] → 匯入 AI 的回答，寫回 timeline.json（先備份）
