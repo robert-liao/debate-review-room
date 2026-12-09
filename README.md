@@ -2,7 +2,7 @@
 
 把練習賽的錄音或錄影，變成看得到「誰在講」的檢討頁：辯士的色塊在發言時亮起，教練邊聽邊暫停、錄下當下的意見，最後輸出附時間軸的檢討影片，讓選手之後自己看。
 
-> **狀態：規劃完成，還沒有程式。** 下一步是用一場真實練習賽做技術驗證，見[開發路線](docs/roadmap.md)。
+> **狀態：第 1 階段技術驗證中。** 處理流程、檢討台、輸出影片都能跑，結果見[第 1 階段報告](docs/experiments/2026-12-09-phase1.md)。
 
 ## 要解決的問題
 
@@ -20,6 +20,29 @@
 
 第一版支援序曦盃賽制。
 
+## 使用方式（開發中）
+
+需要：Apple Silicon 的 Mac、[uv](https://docs.astral.sh/uv/)、Node、ffmpeg。
+
+```sh
+# 1. 處理：練習賽紀錄 → 檢討包（會問辯題與隊名，可留空）
+cd processing
+uv run drr process "../data/raw/練習賽.m4a" ../data/packages/2026-12-05
+
+# （選用）自由辯論換邊：用聲紋判斷此刻是哪一方
+uv sync --group voice && uv run --group voice drr voice ../data/packages/2026-12-05
+
+# 2. 檢討：開檢討台，按「開啟檢討包」選上面的資料夾（用電腦版 Chrome）
+cd ../web && npm install && npm run dev
+
+# 3. 教練意見轉文字，再輸出影片
+cd ../processing && uv run drr comments ../data/packages/2026-12-05
+cd ../web && npm run export -- ../data/packages/2026-12-05 full       # 整場版
+cd ../web && npm run export -- ../data/packages/2026-12-05 highlight  # 精華版
+```
+
+影片會輸出到檢討包的 `exports/`。
+
 ## 文件
 
 | 文件 | 內容 |
@@ -28,6 +51,7 @@
 | [docs/decisions.md](docs/decisions.md) | 已決定、暫行與待決的事項 |
 | [docs/domain-model.md](docs/domain-model.md) | 名詞與檢討包格式 |
 | [docs/architecture.md](docs/architecture.md) | 處理流程、檢討台與輸出的做法 |
+| [docs/experiments/](docs/experiments/) | 技術驗證報告（只有數字與結論） |
 | [formats/README.md](formats/README.md) | 賽制檔 |
 
 ## 隱私

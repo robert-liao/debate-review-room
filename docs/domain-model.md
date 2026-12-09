@@ -36,18 +36,69 @@
 | `free` 自由辯論 | 自由辯論 | 雙方輪流，每方任一辯士都可能發言 | 只有開始時間與先發言的一方 |
 | `shared` 共用時鐘 | 教練指導、準備時間 | 不屬於任何一方 | — |
 
-## 檢討包（草案）
+## 檢討包
 
 一場練習賽一個資料夾：
 
 | 檔案 | 內容 |
 |---|---|
-| `match.json` | 場次資訊：賽制、日期、辯題、隊名、辯士姓名（姓名可留空，只存在本機） |
+| `match.json` | 場次資訊：賽制、日期、辯題、隊名（可留空，只存在本機）。辯士姓名 MVP 不做（D-016） |
 | `audio.*` | 給檢討台播放的比賽音檔 |
 | `transcript.json` | 逐字稿：每句的開始、結束時間與文字 |
 | `timeline.json` | 環節與發言段：開始、結束時間、辯位或持方、依據 |
 | `comments.json` | 教練意見：時間點、錄音檔名、轉成的文字 |
 | `comments/` | 教練意見的錄音檔 |
-| `exports/` | 輸出的影片 |
+| `exports/` | 輸出的影片：`full.mp4`（整場版）、`highlight.mp4`（精華版） |
+| `work/` | 處理中的暫存檔（語音辨識用的 wav、宣告候選），檢討台不用 |
 
-欄位在第 1 階段（技術驗證）定案後補進這裡。
+時間一律以秒為單位，從練習賽紀錄的開頭起算。
+
+### `match.json`
+
+| 欄位 | 內容 |
+|---|---|
+| `schema` | 格式版本，目前是 1 |
+| `format` | 賽制檔代號，例如 `xuxi`（對應 `formats/xuxi.json`） |
+| `source` | 練習賽紀錄的檔名 |
+| `date` | 比賽日期，可留空 |
+| `topic` | 辯題，可留空；語音辨識的提示會用到 |
+| `teams` | `{ "pro": 正方隊名, "con": 反方隊名 }`，可留空 |
+
+### `transcript.json`
+
+| 欄位 | 內容 |
+|---|---|
+| `model` | 語音辨識模型 |
+| `processingSeconds` | 語音辨識花的時間 |
+| `segments` | 每句：`start`、`end`、`text`（台灣正體） |
+
+### `timeline.json`
+
+| 欄位 | 內容 |
+|---|---|
+| `schema` | 格式版本，目前是 1 |
+| `format` | 賽制名稱 |
+| `speakersPerSide`、`sideLabels` | 從賽制檔複製，檢討台畫色塊用 |
+| `duration` | 練習賽紀錄的長度 |
+| `stages` | 環節，見下表 |
+| `notRecorded` | 賽制裡有、但不在這份紀錄裡的環節（錄音晚開始或早結束） |
+
+`stages` 每個環節：
+
+| 欄位 | 內容 |
+|---|---|
+| `id`、`title`、`type` | 從賽制檔複製 |
+| `start`、`end` | 在紀錄中的起訖 |
+| `duration` | 規定時長（自由辯論是雙方合計） |
+| `speakers` | 此環節的辯位：`[{ "side": "pro", "position": 1 }]`；質詢有兩位（D-023）；自由辯論是空的 |
+| `basis` | 依據：`announcement`（宣告）、`format`（賽制）、`voice`（聲音）、`manual`（人工） |
+| `needsReview` | 待確認：程式沒把握，請人看一下 |
+| `evidence` | 程式找到的線索：`kind`（`announcement` 宣告、`start` 發言開頭）、`time`、`score` |
+| `turns` | 只有自由辯論：換邊，`[{ "start", "side", "basis" }]` |
+
+### `comments.json`
+
+| 欄位 | 內容 |
+|---|---|
+| `schema` | 格式版本，目前是 1 |
+| `comments` | 每則教練意見：`id`、`time`（比賽中的時間點）、`file`（`comments/` 裡的錄音檔）、`duration`、`text`（轉成的文字，處理流程補上）、`createdAt` |
