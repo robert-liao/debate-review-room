@@ -35,6 +35,10 @@ uv sync --group voice && uv run --group voice drr voice ../data/packages/2026-12
 # 2. 檢討：開檢討台，按「開啟檢討包」選上面的資料夾（用電腦版 Chrome）
 cd ../web && npm install && npm run dev
 
+# （選用）AI 檢查待確認：用你自己訂閱的 AI（codex、claude、agy）
+cd ../web && npm run agent -- run ../data/packages/2026-12-05 --via codex
+# 或在檢討台按「匯出給 AI 檢查」，上傳到慣用的 AI，再把回答貼回來
+
 # 3. 教練意見轉文字，再輸出影片
 cd ../processing && uv run drr comments ../data/packages/2026-12-05
 cd ../web && npm run export -- ../data/packages/2026-12-05 full       # 整場版
@@ -42,6 +46,8 @@ cd ../web && npm run export -- ../data/packages/2026-12-05 highlight  # 精華�
 ```
 
 影片會輸出到檢討包的 `exports/`。
+
+用 AI 代理（例如 Claude Code）的話，可以直接用說的：「處理 data/raw 裡的新錄音」「幫我跑 AI 檢查」。做法寫在 [.claude/skills/review-room/SKILL.md](.claude/skills/review-room/SKILL.md)。
 
 ## 文件
 

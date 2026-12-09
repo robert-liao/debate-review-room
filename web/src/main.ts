@@ -1,4 +1,6 @@
 // 檢討台：開檢討包、播放、發言標示、錄教練意見。
+import skillText from "./agent-skill.md?raw";
+import { acceptAgent, applyDecisions, buildPack, extractResult, revertAgent } from "./agentPack.ts";
 import { confirmStage, findReview, markTurn, moveStageStart, nearestStageIndex, stageIndexAt } from "./edit.ts";
 import { drawFrame, timelineBarGeometry, type FrameState } from "./render.ts";
 import {
@@ -68,6 +70,7 @@ async function openPackage() {
   await restoreBackups();
   fillMatchForm();
   renderCommentList();
+  renderAIList();
   $("app").hidden = false;
   say(`已開啟 ${pkgName}`);
 }
@@ -285,6 +288,7 @@ function applyEdit(next: Timeline | undefined, msg: string) {
   undoStack.push(timeline);
   if (undoStack.length > 100) undoStack.shift();
   timeline = next;
+  renderAIList();
   saveTimeline()
     .then((saved) => say(saved ? msg : `${msg}（開發模式：沒有寫回檔案）`))
     .catch((e) => say(`寫回 timeline.json 失敗：${e}`));
@@ -294,6 +298,7 @@ function undo() {
   const prev = undoStack.pop();
   if (!prev) return say("沒有可以復原的修改");
   timeline = prev;
+  renderAIList();
   saveTimeline().then(() => say("已復原上一個修改")).catch((e) => say(String(e)));
 }
 
@@ -392,10 +397,81 @@ $("openBtn").onclick = () => openPackage().catch((e) => say(String(e)));
 $("playBtn").onclick = togglePlay;
 $("backBtn").onclick = () => (audio.currentTime = Math.max(0, audio.currentTime - 10));
 $("recBtn").onclick = () => toggleRecord().catch((e) => say(String(e)));
+$("aiExport").onclick = exportForAI;
+$("aiImport").onclick = importFromAI;
 $("saveMatch").onclick = () => saveMatch().catch((e) => say(String(e)));
 $<HTMLSelectElement>("speed").onchange = (e) =>
   (audio.playbackRate = Number((e.target as HTMLSelectElement).value));
 $<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTMLInputElement).checked);
+
+// ── AI 檢查（D-031）
+function matchName(): string {
+  return pkgName || (devPkg ?? "").split("/").filter(Boolean).pop() || "場次";
+}
+
+function exportForAI() {
+  if (!timeline || !transcript) return;
+  const md = buildPack(matchName(), timeline, transcript, skillText);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
+  a.download = `${matchName()}-AI檢查.md`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  const n = timeline.stages.filter((s) => s.needsReview && s.basis !== "manual").length;
+  say(`已匯出（${n} 個待確認環節）：上傳到 AI，請它照檔案做，再把回答貼回來`);
+}
+
+function importFromAI() {
+  if (!timeline) return;
+  const text = $<HTMLTextAreaElement>("aiAnswer").value;
+  const via = $<HTMLSelectElement>("aiVia").value;
+  let result;
+  try {
+    result = extractResult(text);
+  } catch (e) {
+    return say(String(e instanceof Error ? e.message : e));
+  }
+  const r = applyDecisions(timeline, result.decisions, via);
+  const parts = [`改了 ${r.changed.length} 個起點`, `確認 ${r.confirmed.length} 個`];
+  if (r.rejected.length) parts.push(`${r.rejected.length} 筆沒採用（${r.rejected.map((x) => `${x.stageId}：${x.reason}`).join("；")}）`);
+  if (result.match && result.match !== matchName()) parts.push(`注意：回答寫的場次是「${result.match}」`);
+  applyEdit(r.timeline, `AI 檢查（${via}）：${parts.join("，")}`);
+  $<HTMLTextAreaElement>("aiAnswer").value = "";
+}
+
+function renderAIList() {
+  const ul = $<HTMLUListElement>("aiList");
+  if (!timeline) return;
+  const items = timeline.stages.map((s, i) => ({ s, i })).filter(({ s }) => s.agentNote);
+  ul.innerHTML = "";
+  for (const { s, i } of items) {
+    const li = document.createElement("li");
+    const head = document.createElement("span");
+    const moved = s.ruleStart !== undefined && Math.abs(s.ruleStart - s.start) > 0.01;
+    head.textContent = `${s.title}　${moved ? `${fmt(s.ruleStart!)} → ${fmt(s.start)}` : `${fmt(s.start)} 不變`}${s.needsReview ? "　（待你確認）" : ""}`;
+    const note = document.createElement("span");
+    note.className = "ai-note";
+    note.textContent = s.agentNote ?? "";
+    const go = document.createElement("button");
+    go.textContent = "跳到";
+    go.onclick = () => (audio.currentTime = Math.max(0, s.start - 3));
+    li.append(head, note, go);
+    if (s.needsReview) {
+      const ok = document.createElement("button");
+      ok.textContent = "接受";
+      ok.onclick = () => applyEdit(acceptAgent(timeline!, i), `已接受 AI 對「${s.title}」的判斷`);
+      li.append(ok);
+    }
+    if (moved) {
+      const back = document.createElement("button");
+      back.textContent = "還原";
+      back.onclick = () => applyEdit(revertAgent(timeline!, i), `已還原「${s.title}」到 ${fmt(s.ruleStart!)}`);
+      li.append(back);
+    }
+    ul.append(li);
+  }
+  if (!items.length) ul.innerHTML = '<li class="hint">還沒有 AI 檢查的結果</li>';
+}
 
 function isTyping(el: Element | null): boolean {
   if (!el) return false;
@@ -452,6 +528,7 @@ async function devLoad(path: string) {
   comments = isJson ? ((await c.json()) as CommentsFile).comments : [];
   audio.src = `/@fs${path}/audio.m4a`;
   renderCommentList();
+  renderAIList();
   $("app").hidden = false;
   say(`開發模式（唯讀）：${path}`);
 }

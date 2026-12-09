@@ -7,7 +7,8 @@ export interface Speaker {
   position: number;
 }
 
-export type Basis = "announcement" | "format" | "voice" | "manual";
+// agent：AI 檢查修正過（D-031）
+export type Basis = "announcement" | "format" | "voice" | "manual" | "agent";
 
 export interface TimelineStage {
   id: string;
@@ -20,6 +21,11 @@ export interface TimelineStage {
   speakers: Speaker[];
   basis: Basis;
   needsReview: boolean;
+  /** AI 檢查的理由（D-031） */
+  agentNote?: string;
+  /** AI 改起點前，規則原本給的起點與依據（還原用） */
+  ruleStart?: number;
+  ruleBasis?: Basis;
   /** 自由辯論的換邊：每段是哪一方（第 2 層或人工標記） */
   turns?: { start: number; side: Side; basis: Basis }[];
 }
@@ -31,6 +37,8 @@ export interface Timeline {
   sideLabels: Record<Side, string>;
   duration: number;
   stages: TimelineStage[];
+  /** 不在紀錄裡的環節 */
+  notRecorded?: string[];
 }
 
 export interface TranscriptSegment {

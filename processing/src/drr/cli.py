@@ -114,6 +114,20 @@ def cmd_process(args: argparse.Namespace) -> None:
     print(f"完成：{pkg.root}")
 
 
+def cmd_review_context(args: argparse.Namespace) -> None:
+    from .agent import review_context
+
+    print(review_context(Package(args.package), args.stage or None, args.all))
+
+
+def cmd_set_stage(args: argparse.Namespace) -> None:
+    from .agent import set_stage
+
+    st = set_stage(Package(args.package), args.stage_id, args.start, args.note, args.sure)
+    flag = "已確認" if not st["needsReview"] else "仍待使用者確認"
+    print(f"{st['id']} 起點 {st['start']}，依據 {st['basis']}，{flag}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="drr", description="練習賽紀錄 → 檢討包")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -176,6 +190,21 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--con-team")
     s.add_argument("--no-input", action="store_true", help="不問辯題與隊名，直接留空")
     s.set_defaults(func=cmd_process)
+
+    # AI 代理在對話裡檢查待確認（.claude/skills/review-room/SKILL.md）
+    s = sub.add_parser("review-context", help="整理待確認環節的線索與逐字稿，給 AI 代理讀")
+    s.add_argument("package")
+    s.add_argument("--stage", action="append", help="只看這些環節（可重複）")
+    s.add_argument("--all", action="store_true", help="所有環節都列出，不只待確認")
+    s.set_defaults(func=cmd_review_context)
+
+    s = sub.add_parser("set-stage", help="AI 代理修改或確認環節起點，依據記為 agent")
+    s.add_argument("package")
+    s.add_argument("stage_id")
+    s.add_argument("--start", type=float, help="新的起點（秒）；不給就只確認")
+    s.add_argument("--note", required=True, help="一句理由")
+    s.add_argument("--sure", action="store_true", help="代理有把握：取消待確認；沒加就留給使用者確認")
+    s.set_defaults(func=cmd_set_stage)
 
     args = p.parse_args(argv)
     args.func(args)

@@ -32,6 +32,10 @@
       input[type="text"] { width: 100%; padding: 4px 7px; border-radius: 6px; border: 1px solid #3a3f4b; background: #181b22; color: inherit; }
       .match label { display: block; margin: 6px 0; }
       .hint { color: #8a90a0; font-size: 12px; }
+      textarea { width: 100%; font: inherit; font-size: 12px; padding: 5px 7px; border-radius: 6px; border: 1px solid #3a3f4b; background: #181b22; color: inherit; resize: vertical; }
+      .ai-import { margin: 8px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+      .ai-note { color: #b4b9c6; }
+      .bad { color: #f08a8a; }
       ul { padding-left: 0; margin: 0; list-style: none; }
       li { margin: 6px 0; padding: 6px 0; border-top: 1px solid #252a34; }
       li span { display: block; margin-bottom: 4px; }
@@ -70,6 +74,22 @@
       <aside class="side">
         <h3>教練意見</h3>
         <ul id="comments"></ul>
+        <h3>AI 檢查</h3>
+        <p class="hint">匯出一個檔案，上傳到你慣用的 AI（ChatGPT、Gemini、Claude…），請它「照檔案做」，再把回答整段貼回來。檔案含待確認環節前後的逐字稿片段（不含錄音）；有未成年選手要先取得同意。</p>
+        <button id="aiExport">匯出給 AI 檢查</button>
+        <div class="ai-import">
+          <textarea id="aiAnswer" rows="4" placeholder="把 AI 的回答整段貼在這裡"></textarea>
+          <label>用哪家
+            <select id="aiVia">
+              <option>ChatGPT</option>
+              <option>Gemini</option>
+              <option>Claude</option>
+              <option>其他 AI</option>
+            </select>
+          </label>
+          <button id="aiImport">匯入</button>
+        </div>
+        <ul id="aiList"></ul>
         <h3>快捷鍵</h3>
         <div class="keys">
           <kbd>空白鍵</kbd><span>播放／暫停</span>

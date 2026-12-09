@@ -147,7 +147,11 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
     if (st.editing && stage.needsReview) {
       ctx.fillStyle = COLORS.review;
       ctx.font = `${20 * u}px ${FONT}`;
-      ctx.fillText("待確認", w / 2, 140 * u);
+      ctx.fillText(stage.basis === "agent" ? "待確認（代理修正過）" : "待確認", w / 2, 140 * u);
+    } else if (st.editing && stage.basis === "agent") {
+      ctx.fillStyle = COLORS.muted;
+      ctx.font = `${20 * u}px ${FONT}`;
+      ctx.fillText("代理修正", w / 2, 140 * u);
     } else if (st.editing && stage.basis === "manual") {
       ctx.fillStyle = COLORS.muted;
       ctx.font = `${20 * u}px ${FONT}`;
