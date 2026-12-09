@@ -6,22 +6,42 @@
     <title>練習賽檢討台</title>
     <style>
       :root { color-scheme: dark; font-family: "PingFang TC", "Heiti TC", "Noto Sans TC", sans-serif; }
-      body { margin: 0; background: #0e1014; color: #e8eaf0; }
-      header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #181b22; }
-      header h1 { font-size: 18px; margin: 0 12px 0 0; }
-      #status { color: #8a90a0; font-size: 14px; }
-      main { max-width: 1280px; margin: 0 auto; padding: 12px; }
-      canvas { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 8px; cursor: pointer; }
-      .controls, .match { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
-      button, select, input { font: inherit; font-size: 15px; }
-      button { padding: 6px 12px; border-radius: 6px; border: 1px solid #3a3f4b; background: #252a34; color: inherit; cursor: pointer; }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body { margin: 0; background: #0e1014; color: #e8eaf0; display: flex; flex-direction: column; }
+      header { flex: none; display: flex; gap: 12px; align-items: center; padding: 6px 14px; background: #181b22; }
+      header h1 { font-size: 16px; margin: 0 8px 0 0; }
+      #status { color: #8a90a0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      /* 一個畫面看完：左邊畫面＋播放控制，右邊側欄（快捷鍵、意見、場次資訊）自己捲動 */
+      main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; padding: 10px 12px; }
+      main[hidden] { display: none; }
+      .stage { min-height: 0; display: flex; flex-direction: column; align-items: center; }
+      /* 畫面依視窗高度縮放：扣掉標題列、播放控制列與留白約 110px */
+      canvas { display: block; aspect-ratio: 16 / 9; width: min(100%, calc((100vh - 110px) * 16 / 9)); border-radius: 8px; cursor: pointer; }
+      .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+      .side { min-height: 0; overflow-y: auto; background: #14161c; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+      .side h3 { font-size: 14px; margin: 12px 0 6px; }
+      .side h3:first-child { margin-top: 0; }
+      .keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; color: #b4b9c6; }
+      .keys kbd { font-family: inherit; color: #e8eaf0; background: #252a34; border: 1px solid #3a3f4b; border-radius: 4px; padding: 0 5px; white-space: nowrap; justify-self: start; }
+      button, select, input { font: inherit; font-size: 14px; }
+      button { padding: 5px 10px; border-radius: 6px; border: 1px solid #3a3f4b; background: #252a34; color: inherit; cursor: pointer; }
       button:hover { background: #2f3542; }
+      .side button { font-size: 12px; padding: 2px 7px; }
       #recBtn { border-color: #e8b23a; }
-      input[type="text"] { padding: 5px 8px; border-radius: 6px; border: 1px solid #3a3f4b; background: #181b22; color: inherit; }
-      .hint { color: #8a90a0; font-size: 13px; }
-      ul { padding-left: 18px; }
-      li { margin: 6px 0; display: flex; gap: 8px; align-items: center; }
-      li span { flex: 1; }
+      input[type="text"] { width: 100%; padding: 4px 7px; border-radius: 6px; border: 1px solid #3a3f4b; background: #181b22; color: inherit; }
+      .match label { display: block; margin: 6px 0; }
+      .hint { color: #8a90a0; font-size: 12px; }
+      ul { padding-left: 0; margin: 0; list-style: none; }
+      li { margin: 6px 0; padding: 6px 0; border-top: 1px solid #252a34; }
+      li span { display: block; margin-bottom: 4px; }
+      li button { margin-right: 4px; }
+      /* 窄螢幕：改成上下排 */
+      @media (max-width: 900px) {
+        body { height: auto; }
+        main { grid-template-columns: 1fr; }
+        canvas { width: 100%; }
+      }
     </style>
   </head>
   <body>
@@ -31,36 +51,51 @@
       <div id="status">選擇處理好的檢討包資料夾（檔案不會上傳）</div>
     </header>
     <main id="app" hidden>
-      <canvas id="view" width="1280" height="720"></canvas>
-      <div class="controls">
-        <button id="playBtn">▶ 播放</button>
-        <button id="backBtn">倒回 10 秒</button>
-        <label>速度
-          <select id="speed">
-            <option value="1">1×</option>
-            <option value="1.25">1.25×</option>
-            <option value="1.5">1.5×</option>
-          </select>
-        </label>
-        <label><input type="checkbox" id="subs" checked /> 字幕</label>
-        <button id="recBtn">● 錄教練意見</button>
-        <span class="hint">空白鍵 播放／暫停　J／L 倒回／快轉 10 秒　R 暫停並錄意見（再按 R 結束）　點時間軸跳轉</span>
-      </div>
-      <div class="controls">
-        <span class="hint"><b>修正環節</b>　N 此刻是環節開始（改起點最近的那個環節）　拖動時間軸上的刻度改起點　Enter 確認此環節沒問題　] ／ [ 下一個／上一個待確認　自由辯論中 ← 換正方、→ 換反方　⌘／Ctrl＋Z 復原。修改會直接寫回 timeline.json</span>
-      </div>
-      <details class="match-box">
-        <summary>場次資訊（辯題、隊名，可留空）</summary>
-        <div class="match">
-          <label>辯題 <input type="text" id="topic" size="40" /></label>
+      <section class="stage">
+        <canvas id="view" width="1280" height="720"></canvas>
+        <div class="controls">
+          <button id="playBtn">▶ 播放</button>
+          <button id="backBtn">倒回 10 秒</button>
+          <label>速度
+            <select id="speed">
+              <option value="1">1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="subs" checked /> 字幕</label>
+          <button id="recBtn">● 錄教練意見</button>
+        </div>
+      </section>
+      <aside class="side">
+        <h3>教練意見</h3>
+        <ul id="comments"></ul>
+        <h3>快捷鍵</h3>
+        <div class="keys">
+          <kbd>空白鍵</kbd><span>播放／暫停</span>
+          <kbd>J ／ L</kbd><span>倒回／快轉 10 秒</span>
+          <kbd>R</kbd><span>暫停並錄意見，再按一次存檔並接著播</span>
+          <kbd>點時間軸</kbd><span>跳轉</span>
+        </div>
+        <h3>修正環節</h3>
+        <div class="keys">
+          <kbd>] ／ [</kbd><span>下一個／上一個待確認</span>
+          <kbd>N</kbd><span>此刻是環節開始（改起點最近的環節）</span>
+          <kbd>拖動刻度</kbd><span>改環節起點</span>
+          <kbd>Enter</kbd><span>確認此環節沒問題</span>
+          <kbd>← ／ →</kbd><span>自由辯論中：換正方／換反方</span>
+          <kbd>⌘＋Z</kbd><span>復原</span>
+        </div>
+        <p class="hint">修改會直接寫回 timeline.json。</p>
+        <details class="match">
+          <summary>場次資訊（辯題、隊名，可留空）</summary>
+          <label>辯題 <input type="text" id="topic" /></label>
           <label>正方隊名 <input type="text" id="proTeam" /></label>
           <label>反方隊名 <input type="text" id="conTeam" /></label>
           <button id="saveMatch">儲存</button>
-        </div>
-        <div class="hint">辯題與隊名會用在語音辨識的提示，下次處理時生效。</div>
-      </details>
-      <h3>教練意見</h3>
-      <ul id="comments"></ul>
+          <p class="hint">辯題與隊名會用在語音辨識的提示，下次處理時生效。</p>
+        </details>
+      </aside>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
