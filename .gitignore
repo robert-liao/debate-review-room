@@ -29,5 +29,5 @@ dist/
 # 本機可以用符號連結指向私人 repo 的同名檔案（見 AGENTS.md）。
 docs/decisions.md
 docs/roadmap.md
-docs/experiments/
+docs/experiments
 docs/self-decisions.md
