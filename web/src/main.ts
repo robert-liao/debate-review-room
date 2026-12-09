@@ -1,0 +1,274 @@
+// 檢討台：開檢討包、播放、發言標示、錄教練意見。
+import { drawFrame, type FrameState } from "./render.ts";
+import {
+  backupAll, backupDelete, backupPut, readFile, readJson, removeFile, writeBlob, writeJson,
+} from "./storage.ts";
+import type { CoachComment, CommentsFile, Match, Timeline, Transcript } from "./types.ts";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const canvas = $<HTMLCanvasElement>("view");
+const ctx = canvas.getContext("2d")!;
+const audio = new Audio();
+const status = $<HTMLDivElement>("status");
+
+let dir: FileSystemDirectoryHandle | undefined;
+let pkgName = "";
+let timeline: Timeline | undefined;
+let transcript: Transcript | undefined;
+let comments: CoachComment[] = [];
+let match: Match | undefined;
+let showSubtitles = true;
+let playingComment: { comment: CoachComment; el: HTMLAudioElement } | undefined;
+
+let recorder: MediaRecorder | undefined;
+let recordStart = 0;
+let recordAt = 0;
+let chunks: Blob[] = [];
+
+function say(msg: string) {
+  status.textContent = msg;
+}
+
+function fmt(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// ── 開檢討包
+async function openPackage() {
+  if (!("showDirectoryPicker" in window)) {
+    say("這個瀏覽器不支援開啟本機資料夾，請用電腦版 Chrome。");
+    return;
+  }
+  dir = await (window as unknown as {
+    showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle>;
+  }).showDirectoryPicker({ mode: "readwrite" });
+  pkgName = dir.name;
+  timeline = await readJson<Timeline>(dir, "timeline.json");
+  transcript = await readJson<Transcript>(dir, "transcript.json");
+  match = await readJson<Match>(dir, "match.json");
+  comments = (await readJson<CommentsFile>(dir, "comments.json"))?.comments ?? [];
+  if (!timeline) {
+    say("找不到 timeline.json：這個資料夾不是處理好的檢討包。");
+    return;
+  }
+  const file = await readFile(dir, "audio.m4a");
+  if (!file) {
+    say("找不到 audio.m4a。");
+    return;
+  }
+  audio.src = URL.createObjectURL(file);
+  await restoreBackups();
+  fillMatchForm();
+  renderCommentList();
+  $("app").hidden = false;
+  say(`已開啟 ${pkgName}`);
+}
+
+// ── 場次資訊（辯題、隊名可留空，D-020）
+function fillMatchForm() {
+  $<HTMLInputElement>("topic").value = match?.topic ?? "";
+  $<HTMLInputElement>("proTeam").value = match?.teams.pro ?? "";
+  $<HTMLInputElement>("conTeam").value = match?.teams.con ?? "";
+}
+
+async function saveMatch() {
+  if (!dir || !match) return;
+  match.topic = $<HTMLInputElement>("topic").value.trim();
+  match.teams = {
+    pro: $<HTMLInputElement>("proTeam").value.trim(),
+    con: $<HTMLInputElement>("conTeam").value.trim(),
+  };
+  await writeJson(dir, "match.json", match);
+  say("已儲存場次資訊");
+}
+
+// ── 教練意見
+async function saveComments() {
+  if (!dir) return;
+  comments.sort((a, b) => a.time - b.time);
+  const data: CommentsFile = { schema: 1, comments };
+  await writeJson(dir, "comments.json", data);
+}
+
+function pickMime(): { mime: string; ext: string } {
+  for (const [mime, ext] of [
+    ["audio/webm;codecs=opus", "webm"],
+    ["audio/mp4", "m4a"],
+    ["audio/ogg;codecs=opus", "ogg"],
+  ]) {
+    if (MediaRecorder.isTypeSupported(mime)) return { mime, ext };
+  }
+  return { mime: "", ext: "webm" };
+}
+
+async function toggleRecord() {
+  if (recorder) {
+    recorder.stop();
+    return;
+  }
+  audio.pause();
+  recordAt = audio.currentTime;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const { mime, ext } = pickMime();
+  recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  chunks = [];
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(chunks, { type: recorder?.mimeType || mime });
+    recorder = undefined;
+    const id = `c-${Date.now()}`;
+    const c: CoachComment = {
+      id,
+      time: Math.round(recordAt * 100) / 100,
+      file: `comments/${id}.${ext}`,
+      duration: Math.round(((performance.now() - recordStart) / 1000) * 100) / 100,
+      text: "",
+      createdAt: new Date().toISOString(),
+    };
+    // 先存瀏覽器，再寫回資料夾
+    await backupPut(`${pkgName}/${id}`, { comment: c, blob });
+    comments.push(c);
+    await writeBlob(dir!, c.file, blob);
+    await saveComments();
+    await backupDelete(`${pkgName}/${id}`);
+    renderCommentList();
+    say(`已存教練意見（${fmt(c.time)}，${c.duration.toFixed(1)} 秒）`);
+  };
+  recordStart = performance.now();
+  recorder.start();
+  say("錄音中…再按一次 R 結束");
+}
+
+async function restoreBackups() {
+  if (!dir) return;
+  let restored = 0;
+  for (const [key, value] of await backupAll()) {
+    if (!key.startsWith(`${pkgName}/`)) continue;
+    const { comment, blob } = value as { comment: CoachComment; blob: Blob };
+    if (!comments.some((c) => c.id === comment.id)) comments.push(comment);
+    await writeBlob(dir, comment.file, blob);
+    await backupDelete(key);
+    restored++;
+  }
+  if (restored) {
+    await saveComments();
+    say(`從瀏覽器備份補回 ${restored} 則教練意見`);
+  }
+}
+
+async function playComment(c: CoachComment) {
+  if (!dir) return;
+  const f = await readFile(dir, c.file);
+  if (!f) return say(`找不到 ${c.file}`);
+  audio.pause();
+  audio.currentTime = c.time;
+  playingComment?.el.pause();
+  const el = new Audio(URL.createObjectURL(f));
+  playingComment = { comment: c, el };
+  el.onended = () => (playingComment = undefined);
+  await el.play();
+}
+
+async function deleteComment(c: CoachComment) {
+  if (!dir) return;
+  comments = comments.filter((x) => x.id !== c.id);
+  await saveComments();
+  try {
+    await removeFile(dir, c.file);
+  } catch {
+    /* 檔案已不在 */
+  }
+  renderCommentList();
+}
+
+function renderCommentList() {
+  const ul = $<HTMLUListElement>("comments");
+  ul.innerHTML = "";
+  for (const c of [...comments].sort((a, b) => a.time - b.time)) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = `${fmt(c.time)}　${c.duration.toFixed(0)} 秒　${c.text || "（文字待處理）"}`;
+    const go = document.createElement("button");
+    go.textContent = "跳到";
+    go.onclick = () => (audio.currentTime = Math.max(0, c.time - 10));
+    const play = document.createElement("button");
+    play.textContent = "播放意見";
+    play.onclick = () => playComment(c);
+    const del = document.createElement("button");
+    del.textContent = "刪除";
+    del.onclick = () => deleteComment(c);
+    li.append(label, go, play, del);
+    ul.append(li);
+  }
+}
+
+// ── 畫面
+function frame() {
+  if (timeline) {
+    const st: FrameState = {
+      t: audio.currentTime,
+      timeline,
+      transcript,
+      comments,
+      showSubtitles,
+      recording: !!recorder,
+      coach: playingComment
+        ? { comment: playingComment.comment, elapsed: playingComment.el.currentTime }
+        : undefined,
+    };
+    drawFrame(ctx, canvas.width, canvas.height, st);
+    $("playBtn").textContent = audio.paused ? "▶ 播放" : "❚❚ 暫停";
+  }
+  requestAnimationFrame(frame);
+}
+
+function seekFromCanvas(e: MouseEvent) {
+  if (!timeline) return;
+  const r = canvas.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * canvas.width;
+  const y = ((e.clientY - r.top) / r.height) * canvas.height;
+  const u = canvas.height / 720;
+  if (y < canvas.height - 100 * u) return; // 只有點時間軸才跳
+  const x0 = 40 * u;
+  const x1 = canvas.width - 40 * u;
+  const t = ((x - x0) / (x1 - x0)) * timeline.duration;
+  audio.currentTime = Math.min(Math.max(0, t), timeline.duration);
+}
+
+function togglePlay() {
+  if (recorder) return;
+  playingComment?.el.pause();
+  playingComment = undefined;
+  if (audio.paused) void audio.play();
+  else audio.pause();
+}
+
+// ── 綁定
+$("openBtn").onclick = () => openPackage().catch((e) => say(String(e)));
+$("playBtn").onclick = togglePlay;
+$("backBtn").onclick = () => (audio.currentTime = Math.max(0, audio.currentTime - 10));
+$("recBtn").onclick = () => toggleRecord().catch((e) => say(String(e)));
+$("saveMatch").onclick = () => saveMatch().catch((e) => say(String(e)));
+$<HTMLSelectElement>("speed").onchange = (e) =>
+  (audio.playbackRate = Number((e.target as HTMLSelectElement).value));
+$<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTMLInputElement).checked);
+canvas.addEventListener("click", seekFromCanvas);
+
+document.addEventListener("keydown", (e) => {
+  if (!timeline || (e.target as HTMLElement).tagName === "INPUT") return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    togglePlay();
+  } else if (e.key === "j" || e.key === "J") {
+    audio.currentTime = Math.max(0, audio.currentTime - 10);
+  } else if (e.key === "l" || e.key === "L") {
+    audio.currentTime = Math.min(timeline.duration, audio.currentTime + 10);
+  } else if (e.key === "r" || e.key === "R") {
+    toggleRecord().catch((err) => say(String(err)));
+  }
+});
+
+requestAnimationFrame(frame);

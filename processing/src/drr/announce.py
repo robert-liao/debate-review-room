@@ -25,6 +25,13 @@ SIDE_WORDS = {"pro": ["正方"], "con": ["反方"]}
 POSITION_WORDS = {1: ["一辯"], 2: ["二辯"], 3: ["三辯"]}
 # 主席宣告常見的提示詞，出現在附近時加分
 CUE_WORDS = ["有請", "接下來", "進入", "開始", "下一個", "歡迎", "準備好"]
+# 發言開頭的說法：不知道是哪個環節，但很可能是一個環節的開始。（說法, 分數）
+START_CUES: list[tuple[str, float]] = [
+    ("謝謝主席", 1.5), ("主席好", 1.0), ("各位好", 1.0), ("大家好", 0.8),
+    ("你好", 0.8), ("發言即計時", 1.5), ("開始計時", 1.0), ("計時開始", 1.0), ("我直接開始", 1.0),
+]
+START_CUE_HEAD = 10  # 只看每句開頭幾個字
+GAP_BONUS = (3.0, 0.5)  # 前面停頓超過 3 秒，加 0.5 分
 
 _DIGITS = str.maketrans({"1": "一", "2": "二", "3": "三", "4": "四"})
 _CN_NUM = {"一": 1, "二": 2, "三": 3}
@@ -35,13 +42,62 @@ TITLE_RE = re.compile(
 )
 
 
+def normalize(py: str) -> str:
+    """模糊拼音：照台灣口音，捲舌與不捲舌、前後鼻音視為相同。"""
+    for a, b in (("zh", "z"), ("ch", "c"), ("sh", "s")):
+        if py.startswith(a):
+            py = b + py[len(a):]
+    if py.endswith("eng"):
+        py = py[:-3] + "en"
+    elif py.endswith("ing"):
+        py = py[:-3] + "in"
+    return py
+
+
+def is_hanzi(ch: str) -> bool:
+    return 0x4E00 <= ord(ch) <= 0x9FFF
+
+
 def to_syllables(text: str) -> list[str]:
-    """每個漢字一個無聲調拼音；非漢字略過。"""
+    """每個漢字一個無聲調的模糊拼音；非漢字略過。"""
     text = text.translate(_DIGITS)
+    return [normalize(lazy_pinyin(ch, style=Style.NORMAL)[0]) for ch in text if is_hanzi(ch)]
+
+
+def fuzzy_at(syls: list[str], pattern: list[str], max_miss: int) -> bool:
+    """syls 開頭是不是 pattern（最多錯 max_miss 個字，第一個字要對）。"""
+    if len(syls) < len(pattern) or not pattern or syls[0] != pattern[0]:
+        return False
+    return sum(a != b for a, b in zip(syls, pattern)) <= max_miss
+
+
+def find_start_cues(segments: list[dict]) -> list[dict]:
+    """每句開頭有沒有「謝謝主席」之類的發言開頭說法。每句最多一個候選。"""
+    pats = [(to_syllables(w), sc) for w, sc in START_CUES]
     out = []
-    for ch in text:
-        if "一" <= ch <= "鿿":
-            out.append(lazy_pinyin(ch, style=Style.NORMAL)[0])
+    for i, seg in enumerate(segments):
+        syls = to_syllables(seg["text"])[:START_CUE_HEAD]
+        best = 0.0
+        for pat, sc in pats:
+            miss = 1 if len(pat) >= 4 else 0
+            if any(fuzzy_at(syls[k:], pat, miss) for k in range(len(syls))):
+                best = max(best, sc)
+        if best <= 0:
+            continue
+        gap = seg["start"] - (segments[i - 1]["end"] if i else 0.0)
+        if gap >= GAP_BONUS[0]:
+            best += GAP_BONUS[1]
+        out.append({
+            "stageId": "*",
+            "kind": "start",
+            "time": seg["start"],
+            "startTime": seg["start"],
+            "segment": i,
+            "segmentStart": seg["start"],
+            "segmentEnd": seg["end"],
+            "score": round(best, 2),
+            "text": seg["text"],
+        })
     return out
 
 
@@ -121,6 +177,7 @@ def _mentions(stream: list[Syl], lo: int, hi: int) -> list[tuple[int, str, int |
 
 
 WINDOW = 12  # 環節名稱前後看幾個字
+ANNOUNCE_TO_START = 45.0  # 宣告後多久內的發言開頭算同一個環節（秒）
 
 
 def score_stage(key: StageKey, mentions: list[tuple[int, str, int | None]], kind_at: int) -> float:
@@ -133,7 +190,7 @@ def score_stage(key: StageKey, mentions: list[tuple[int, str, int | None]], kind
     if key.type == "speech":
         # 「正方一辯申論」：持方辯位在前；也接受「申論，正方一辯」
         near = (before[-1:] + after[:1])
-        best = 0.0
+        best = -0.5  # 只有環節名稱、沒提到持方：很可能只是發言中提到
         for _, side, pos in near:
             if side != key.side:
                 best = max(best, -1.0)  # 明確說了另一方
@@ -143,6 +200,8 @@ def score_stage(key: StageKey, mentions: list[tuple[int, str, int | None]], kind
     # 質詢：「反方三辯質詢正方一辯」
     asker = before[-1:] or []
     answerer = after[:1] or []
+    if not asker and not answerer:
+        return 0.5  # 只有「質詢」兩個字
     for group, side, pos in ((asker, key.side, key.pos), (answerer, key.side2, key.pos2)):
         for _, s, p in group:
             if s == side:
@@ -150,6 +209,22 @@ def score_stage(key: StageKey, mentions: list[tuple[int, str, int | None]], kind
             else:
                 score -= 1.0
     return score
+
+
+NEGATION = to_syllables("不是")
+_TAIL_WORDS = [w for ws in (*SIDE_WORDS.values(), *KIND_WORDS.values()) for w in ws] + ["分鐘", "分半", "計時", "響"]
+
+
+def _is_announcement_tail(text: str) -> bool:
+    syls = to_syllables(text)
+    if len(syls) > 12:
+        return False
+    return any(find_all_py(syls, to_syllables(w)) for w in _TAIL_WORDS)
+
+
+def find_all_py(syls: list[str], pat: list[str]) -> bool:
+    n = len(pat)
+    return any(syls[i:i + n] == pat for i in range(len(syls) - n + 1))
 
 
 def find_announcements(pkg: Package, transcript_name: str = "transcript.json") -> list[dict]:
@@ -171,6 +246,8 @@ def find_candidates(segments: list[dict], fmt: dict) -> list[dict]:
             continue
         for pat in _py(words):
             for at in find_all(stream, pat):
+                if [x.py for x in stream[max(0, at - 2):at]] == NEGATION:
+                    continue  # 「這不是質詢」
                 lo, hi = max(0, at - WINDOW), min(len(stream), at + len(pat) + WINDOW)
                 mentions = _mentions(stream, lo, hi)
                 window_py = [s.py for s in stream[lo:hi]]
@@ -187,6 +264,7 @@ def find_candidates(segments: list[dict], fmt: dict) -> list[dict]:
                         sc += 0.5
                     out.append({
                         "stageId": key.id,
+                        "kind": "announcement",
                         "time": round(stream[at].t, 2),
                         "segment": seg_i,
                         "segmentStart": segments[seg_i]["start"],
@@ -200,4 +278,21 @@ def find_candidates(segments: list[dict], fmt: dict) -> list[dict]:
         k = (c["stageId"], c["segment"])
         if k not in best or c["score"] > best[k]["score"]:
             best[k] = c
-    return sorted(best.values(), key=lambda c: (c["time"], c["stageId"]))
+    starts = find_start_cues(segments)
+    announcements = list(best.values())
+    for c in announcements:
+        # 宣告之後 ANNOUNCE_TO_START 秒內有發言開頭說法：環節從那裡開始，加分
+        follow = [s for s in starts
+                  if c["segmentEnd"] - 0.5 <= s["startTime"] <= c["segmentEnd"] + ANNOUNCE_TO_START]
+        if follow:
+            c["startTime"] = follow[0]["startTime"]
+            c["score"] = round(c["score"] + follow[0]["score"], 2)
+        else:
+            # 宣告的補充句（「反方三辯，三分半」）緊接在後，跳過
+            nxt = c["segment"] + 1
+            while (nxt + 1 < len(segments)
+                   and segments[nxt]["start"] - segments[nxt - 1]["end"] < 2.0
+                   and _is_announcement_tail(segments[nxt]["text"])):
+                nxt += 1
+            c["startTime"] = segments[nxt]["start"] if nxt < len(segments) else c["segmentEnd"]
+    return sorted(announcements + starts, key=lambda c: (c["startTime"], c["stageId"]))

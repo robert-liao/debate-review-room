@@ -15,7 +15,9 @@ MISS_PENALTY = 1.5  # 少對到一個環節扣的分
 OVERHEAD = 20.0  # 每個環節之間大約的宣告與換場時間（秒）
 MIN_FRACTION = 0.5  # 環節至少用掉時長的幾成
 END_GRACE = 15.0  # 環節結束可以超過規定時長幾秒
-REVIEW_SCORE = 2.5  # 宣告分數低於這個就標待確認
+REVIEW_SCORE = 2.0  # 分數低於這個就標待確認
+NOT_RECORDED_SLACK = 30.0  # 推估起點早於錄音開頭超過幾秒，就當作沒錄到
+NOT_RECORDED = object()
 
 
 def stage_seconds(stage: dict) -> float:
@@ -43,7 +45,10 @@ def choose_anchors(stages: list[dict], candidates: list[dict]) -> dict[int, dict
     by_stage: dict[int, list[dict]] = {i: [] for i in range(n)}
     idx = {s["id"]: i for i, s in enumerate(stages)}
     for c in candidates:
-        if c["stageId"] in idx:
+        if c["stageId"] == "*":  # 發言開頭：哪個環節都可能
+            for i in range(n):
+                by_stage[i].append(c)
+        elif c["stageId"] in idx:
             by_stage[idx[c["stageId"]]].append(c)
 
     # 節點 (i, k)：環節 i 選第 k 個候選
@@ -54,7 +59,7 @@ def choose_anchors(stages: list[dict], candidates: list[dict]) -> dict[int, dict
             for (j, kk), (val, _) in list(best.items()):
                 if j >= i:
                     continue
-                pen = _gap_penalty(c["time"] - by_stage[j][kk]["time"], durs[j:i])
+                pen = _gap_penalty(c["startTime"] - by_stage[j][kk]["startTime"], durs[j:i])
                 if pen is None:
                     continue
                 v = val + c["score"] - pen - MISS_PENALTY * (i - j - 1)
@@ -72,14 +77,6 @@ def choose_anchors(stages: list[dict], candidates: list[dict]) -> dict[int, dict
     return chosen
 
 
-def _start_after(segments: list[dict], ann: dict) -> float:
-    """宣告那句結束後，下一句開始的時間，當作環節開始。"""
-    i = ann["segment"]
-    if i + 1 < len(segments):
-        return segments[i + 1]["start"]
-    return ann["segmentEnd"]
-
-
 def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) -> dict:
     stages = fmt["stages"]
     n = len(stages)
@@ -89,7 +86,7 @@ def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) 
 
     starts: list[float | None] = [None] * n
     for i, c in anchors.items():
-        starts[i] = _start_after(segments, c)
+        starts[i] = c["startTime"]
 
     # 沒對到的環節：在前後兩個已知起點之間依時長分配
     i = 0
@@ -108,15 +105,18 @@ def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) 
                 starts[k] = t
                 t += durs[k] + OVERHEAD
         elif prev_t is None:
+            # 錄音開始前的環節：推估起點早於錄音開頭太多，就當作沒錄到
             t = next_t
             for k in range(j - 1, i - 1, -1):
-                t = max(0.0, t - durs[k] - OVERHEAD)
-                starts[k] = t
+                t = t - durs[k] - OVERHEAD
+                starts[k] = t if t > -NOT_RECORDED_SLACK else NOT_RECORDED
+                t = max(t, 0.0)
         elif next_t is None:
+            # 錄音結束後的環節：推估起點超過錄音結尾，就當作沒錄到
             t = prev_t
             for k in range(i, j):
                 t += durs[k - 1] + OVERHEAD
-                starts[k] = min(t, media_duration)
+                starts[k] = t if t < media_duration - 10 else NOT_RECORDED
         else:
             span = next_t - prev_t
             weights = durs[i - 1:j]
@@ -127,9 +127,14 @@ def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) 
         i = j
 
     out = []
+    not_recorded = []
     for i, st in enumerate(stages):
-        start = float(starts[i])
-        bound = starts[i + 1] if i + 1 < n else media_duration
+        if starts[i] is NOT_RECORDED:
+            not_recorded.append(st["id"])
+            continue
+        start = max(0.0, float(starts[i]))
+        nxt = next((x for x in starts[i + 1:] if x is not NOT_RECORDED), None)
+        bound = nxt if nxt is not None else media_duration
         limit = min(bound, start + durs[i] + END_GRACE)
         spoken = [s["end"] for s in segments if start <= s["start"] < limit]
         end = min(max(spoken), limit) if spoken else limit
@@ -147,14 +152,23 @@ def build_timeline_data(segments: list[dict], fmt: dict, media_duration: float) 
             "start": round(start, 2),
             "end": round(max(end, start), 2),
             "speakers": speakers,
-            "basis": "announcement" if ann else "format",
+            # 依據：聽到宣告才算「宣告」；靠發言開頭說法定時間、照順序認環節，算「賽制」
+            "basis": "announcement" if ann and ann["kind"] == "announcement" else "format",
             "needsReview": (ann is None) or ann["score"] < REVIEW_SCORE,
-            "announcement": (
-                {"time": ann["segmentStart"], "score": ann["score"]} if ann else None
+            "evidence": (
+                {"kind": ann["kind"], "time": ann["segmentStart"], "score": ann["score"]}
+                if ann else None
             ),
         })
-    return {"schema": 1, "format": fmt.get("name"), "duration": round(media_duration, 2),
-            "stages": out}
+    return {
+        "schema": 1,
+        "format": fmt.get("name"),
+        "speakersPerSide": fmt.get("speakersPerSide", 3),
+        "sideLabels": fmt.get("sideLabels", {"pro": "正方", "con": "反方"}),
+        "duration": round(media_duration, 2),
+        "stages": out,
+        "notRecorded": not_recorded,
+    }
 
 
 def build_timeline(pkg: Package, transcript_name: str = "transcript.json") -> dict:

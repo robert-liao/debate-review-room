@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>練習賽檢討台</title>
+    <style>
+      :root { color-scheme: dark; font-family: "PingFang TC", "Heiti TC", "Noto Sans TC", sans-serif; }
+      body { margin: 0; background: #0e1014; color: #e8eaf0; }
+      header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #181b22; }
+      header h1 { font-size: 18px; margin: 0 12px 0 0; }
+      #status { color: #8a90a0; font-size: 14px; }
+      main { max-width: 1280px; margin: 0 auto; padding: 12px; }
+      canvas { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 8px; cursor: pointer; }
+      .controls, .match { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+      button, select, input { font: inherit; font-size: 15px; }
+      button { padding: 6px 12px; border-radius: 6px; border: 1px solid #3a3f4b; background: #252a34; color: inherit; cursor: pointer; }
+      button:hover { background: #2f3542; }
+      #recBtn { border-color: #e8b23a; }
+      input[type="text"] { padding: 5px 8px; border-radius: 6px; border: 1px solid #3a3f4b; background: #181b22; color: inherit; }
+      .hint { color: #8a90a0; font-size: 13px; }
+      ul { padding-left: 18px; }
+      li { margin: 6px 0; display: flex; gap: 8px; align-items: center; }
+      li span { flex: 1; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>練習賽檢討台</h1>
+      <button id="openBtn">開啟檢討包</button>
+      <div id="status">選擇處理好的檢討包資料夾（檔案不會上傳）</div>
+    </header>
+    <main id="app" hidden>
+      <canvas id="view" width="1280" height="720"></canvas>
+      <div class="controls">
+        <button id="playBtn">▶ 播放</button>
+        <button id="backBtn">倒回 10 秒</button>
+        <label>速度
+          <select id="speed">
+            <option value="1">1×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="subs" checked /> 字幕</label>
+        <button id="recBtn">● 錄教練意見</button>
+        <span class="hint">空白鍵 播放／暫停　J／L 倒回／快轉 10 秒　R 暫停並錄意見（再按 R 結束）　點時間軸跳轉</span>
+      </div>
+      <details class="match-box">
+        <summary>場次資訊（辯題、隊名，可留空）</summary>
+        <div class="match">
+          <label>辯題 <input type="text" id="topic" size="40" /></label>
+          <label>正方隊名 <input type="text" id="proTeam" /></label>
+          <label>反方隊名 <input type="text" id="conTeam" /></label>
+          <button id="saveMatch">儲存</button>
+        </div>
+        <div class="hint">辯題與隊名會用在語音辨識的提示，下次處理時生效。</div>
+      </details>
+      <h3>教練意見</h3>
+      <ul id="comments"></ul>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
