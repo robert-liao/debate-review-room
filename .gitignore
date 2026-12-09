@@ -1,0 +1,26 @@
+# 練習賽資料一律不進 repo（data/ 只留說明檔）
+data/*
+!data/README.md
+
+# 音訊與影片檔：不論放在哪裡都不進 repo
+*.m4a
+*.mp3
+*.wav
+*.aac
+*.flac
+*.ogg
+*.opus
+*.webm
+*.mp4
+*.mov
+*.mkv
+*.avi
+
+# 環境與建置產物
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.env
+.DS_Store

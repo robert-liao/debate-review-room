@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "序曦盃",
+  "speakersPerSide": 3,
+  "sideLabels": { "pro": "正方", "con": "反方" },
+  "pools": [],
+  "bells": [{ "trigger": "remaining", "at": 30000, "count": 1 }],
+  "endBellCount": 2,
+  "bellGap": 850,
+  "stages": [
+    { "id": "pro1", "type": "speech", "title": "正方一辯申論", "side": "pro", "duration": 210000 },
+    { "id": "conCx1", "type": "cross", "timing": "double", "title": "反方三辯質詢正方一辯", "side": "con", "duration": 210000 },
+    { "id": "con1", "type": "speech", "title": "反方一辯申論", "side": "con", "duration": 210000 },
+    { "id": "proCx1", "type": "cross", "timing": "double", "title": "正方三辯質詢反方一辯", "side": "pro", "duration": 210000 },
+    { "id": "pro2", "type": "speech", "title": "正方二辯申論", "side": "pro", "duration": 210000 },
+    { "id": "conCx2", "type": "cross", "timing": "double", "title": "反方二辯質詢正方二辯", "side": "con", "duration": 210000 },
+    { "id": "con2", "type": "speech", "title": "反方二辯申論", "side": "con", "duration": 210000 },
+    { "id": "proCx2", "type": "cross", "timing": "double", "title": "正方二辯質詢反方二辯", "side": "pro", "duration": 210000 },
+    { "id": "proSum", "type": "speech", "title": "正方一辯小結", "side": "pro", "duration": 180000 },
+    { "id": "conSum", "type": "speech", "title": "反方一辯小結", "side": "con", "duration": 180000 },
+    { "id": "freeDebate", "type": "free", "title": "自由辯論", "firstSide": "pro", "duration": 180000 },
+    { "id": "conClosing", "type": "speech", "title": "反方三辯結辯", "side": "con", "duration": 210000 },
+    { "id": "proClosing", "type": "speech", "title": "正方三辯結辯", "side": "pro", "duration": 210000 }
+  ],
+  "notes": "每個環節獨立計時，質詢為雙邊計時（問答都計入，倒數到底）。自由辯論雙方各 3 分鐘。剩 30 秒一響、歸零兩響。",
+  "links": []
+}
