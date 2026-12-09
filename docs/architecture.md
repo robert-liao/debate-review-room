@@ -59,6 +59,6 @@
 | 轉檔、合成 | ffmpeg | 開源，格式最全 |
 | 語音轉文字 | MLX Whisper（候選） | 在 Apple Silicon 本機跑，錄音不外流 |
 | 找宣告 | 拼音比對＋規則 | 不用 AI、不花錢，可以寫測試 |
-| 聲音比對 | pyannote（候選） | 開源；技術驗證後決定 |
+| 聲音比對 | pyannote（候選） | 技術驗證後決定 |
 | 檢討台 | Vite＋TypeScript、canvas | 靜態網頁，自用版與教練版共用 |
 | 錄音 | MediaRecorder | 瀏覽器內建 |
