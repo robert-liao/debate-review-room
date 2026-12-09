@@ -41,10 +41,18 @@ export interface Timeline {
   notRecorded?: string[];
 }
 
+/** 這句是誰講的：pro1～pro3、con1～con3（到辯位）、pro、con（只知道持方）、chair（主席、計時、旁人） */
+export type SpeakerCode = string;
+
 export interface TranscriptSegment {
   start: number;
   end: number;
   text: string;
+  /** AI 校正過字幕時，語音辨識的原文（還原用） */
+  asrText?: string;
+  /** 這句是誰講的 */
+  speaker?: SpeakerCode;
+  speakerBasis?: Basis;
 }
 
 export interface Transcript {

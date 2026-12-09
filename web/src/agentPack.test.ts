@@ -1,7 +1,7 @@
 // node --test src/agentPack.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { acceptAgent, applyDecisions, buildPack, extractResult, revertAgent } from "./agentPack.ts";
+import { acceptAgent, applyDecisions, applyResult, buildPack, clearAgentSpeakers, extractResult, revertAgent, revertCorrections, similarity } from "./agentPack.ts";
 import type { Timeline, TimelineStage, Transcript } from "./types.ts";
 
 function stage(id: string, start: number, end: number, needsReview = true): TimelineStage {
@@ -21,26 +21,78 @@ const TR: Transcript = {
   ],
 };
 
-test("buildPack 只放待確認環節附近的逐字稿", () => {
+test("buildPack 放整份逐字稿、每句有句號，依環節分段", () => {
   const md = buildPack("場次A", TL, TR, "## 你的任務\n規則");
   assert.match(md, /場次名稱：場次A/);
-  assert.match(md, /### b（b）/);
-  assert.match(md, /240\.0 謝謝主席各位好   ◀ 目前起點/);
-  assert.match(md, /⋯停 \d+ 秒/);
-  assert.doesNotMatch(md, /不該出現在片段裡/);
-  assert.doesNotMatch(md, /### a（a）/, "不是待確認的不列");
+  assert.match(md, /2｜240\.0｜謝謝主席各位好/);
+  assert.match(md, /3｜900\.0｜/, "第 2 版放整份逐字稿");
+  assert.match(md, /### b：b（單方發言；正方一辯，\*\*起點待確認\*\*/);
+  assert.match(md, /### 環節之間/);
 });
 
 test("extractResult 從整段回答裡找出最後一個 JSON 區塊", () => {
-  const text = "我的判斷如下……\n```json\n{\"format\":\"drr-agent-result\",\"version\":1,\"match\":\"場次A\",\"decisions\":[{\"stageId\":\"b\",\"start\":236.5,\"sure\":true,\"note\":\"招呼語\"}]}\n```\n以上。";
+  const text = "我的判斷如下……\n```json\n{\"format\":\"drr-agent-result\",\"version\":2,\"match\":\"場次A\",\"corrections\":[{\"i\":1,\"text\":\"聽得到嗎？\"}],\"speakers\":[],\"decisions\":[{\"stageId\":\"b\",\"start\":236.5,\"sure\":true,\"note\":\"招呼語\"}]}\n```\n以上。";
   const r = extractResult(text);
   assert.equal(r.match, "場次A");
   assert.deepEqual(r.decisions, [{ stageId: "b", start: 236.5, sure: true, note: "招呼語" }]);
+  assert.deepEqual(r.corrections, [{ i: 1, text: "聽得到嗎？" }]);
+  assert.deepEqual(r.speakers, []);
 });
 
 test("extractResult 沒有程式碼區塊也找得到；找不到就報錯", () => {
   assert.equal(extractResult('結果：{"decisions":[{"stageId":"b","start":"241","sure":"true","note":"x"}]}').decisions[0].start, 241);
   assert.throws(() => extractResult("我看不出來"));
+});
+
+// 有質詢的範例：c 是反方三辯質詢正方一辯
+const TL2: Timeline = JSON.parse(JSON.stringify(TL));
+TL2.stages[2] = { ...TL2.stages[2], type: "cross", speakers: [{ side: "con", position: 3 }, { side: "pro", position: 1 }] };
+const TR2: Transcript = {
+  segments: [
+    { start: 300, end: 305, text: "我方認為深論的重點是" },
+    { start: 480, end: 484, text: "對方便宜你好先確認一下" },
+    { start: 485, end: 488, text: "好的請問" },
+    { start: 489, end: 492, text: "對" },
+  ],
+};
+
+test("applyResult：校正字幕、拒絕改動太大的", () => {
+  const r = applyResult(TL2, TR2, { decisions: [], speakers: [], corrections: [
+    { i: 0, text: "我方認為申論的重點是" },
+    { i: 1, text: "對方辯友你好，先確認一下" },
+    { i: 2, text: "這是 AI 自己編的一整句完全不同的話" },
+    { i: 99, text: "沒有這句" },
+  ] });
+  assert.equal(r.corrected, 2);
+  assert.equal(r.transcript.segments[0].text, "我方認為申論的重點是");
+  assert.equal(r.transcript.segments[0].asrText, "我方認為深論的重點是");
+  assert.equal(r.transcript.segments[2].text, "好的請問", "改動太大的不採用");
+  assert.equal(r.rejected.length, 2);
+  assert.equal(TR2.segments[0].text, "我方認為深論的重點是", "原本的不能被改到");
+  const back = revertCorrections(r.transcript);
+  assert.equal(back.segments[0].text, "我方認為深論的重點是");
+  assert.equal(back.segments[0].asrText, undefined);
+});
+
+test("applyResult：誰在講只標質詢與自由辯論，質詢只接受問方答方", () => {
+  const r = applyResult(TL2, TR2, { decisions: [], corrections: [], speakers: [
+    { from: 0, to: 0, speaker: "pro1" },   // 申論環節：不標
+    { from: 1, to: 2, speaker: "con3" },   // 質詢的問方
+    { from: 3, to: 3, speaker: "con2" },   // 不屬於這場質詢：拒絕
+  ] });
+  const s = r.transcript.segments;
+  assert.equal(s[0].speaker, undefined);
+  assert.equal(s[1].speaker, "con3");
+  assert.equal(s[1].speakerBasis, "agent");
+  assert.equal(s[3].speaker, undefined);
+  assert.equal(r.labeled, 2);
+  assert.ok(r.rejected.some((x) => x.includes("不屬於")));
+  assert.equal(clearAgentSpeakers(r.transcript).segments[1].speaker, undefined);
+});
+
+test("similarity", () => {
+  assert.equal(similarity("對方便宜", "對方辯友"), 0.5);
+  assert.ok(similarity("我方認為深論的重點是", "我方認為申論的重點是") > 0.85);
 });
 
 test("applyDecisions 改起點、確認、拒絕不合理的", () => {

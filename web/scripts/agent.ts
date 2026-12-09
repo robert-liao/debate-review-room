@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyDecisions, buildPack, extractResult } from "../src/agentPack.ts";
+import { applyResult, buildPack, extractResult } from "../src/agentPack.ts";
 import type { Timeline, Transcript } from "../src/types.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -25,12 +25,14 @@ if (!cmd || !pkg) {
   process.exit(1);
 }
 const tlPath = join(pkg, "timeline.json");
+const trPath = join(pkg, "transcript.json");
 const timeline = JSON.parse(readFileSync(tlPath, "utf8")) as Timeline;
+const transcript = JSON.parse(readFileSync(trPath, "utf8")) as Transcript;
 
 const PROMPT =
   "以下是使用者上傳的檔案內容。請完全照檔案裡的指示做，最後附上規定格式的 JSON。" +
   "不要讀寫任何檔案，也不要執行任何指令，只要回答。";
-const TIMEOUT_MS = 6 * 60 * 1000;
+const TIMEOUT_MS = 10 * 60 * 1000; // 第 2 版要讀整份逐字稿，比較久
 
 /** 用各家的命令列工具跑：檔案內容從標準輸入送進去，回傳 AI 的回答文字 */
 function runCLI(service: string, pack: string): string {
@@ -65,14 +67,21 @@ function runCLI(service: string, pack: string): string {
 
 const SERVICE_NAMES: Record<string, string> = { claude: "Claude", codex: "ChatGPT（Codex）", agy: "Gemini（Antigravity）", gemini: "Gemini（Antigravity）" };
 
-function report(r: ReturnType<typeof applyDecisions>) {
-  for (const c of r.changed) console.log(`改  ${c.stageId.padEnd(12)} ${c.from.toFixed(1)} → ${c.to.toFixed(1)}  ${c.sure ? "有把握" : "待確認"}  ${c.note}`);
-  for (const c of r.confirmed) console.log(`確認 ${c.stageId.padEnd(12)} ${c.sure ? "有把握" : "待確認"}  ${c.note}`);
-  for (const c of r.rejected) console.log(`沒採用 ${c.stageId.padEnd(10)} ${c.reason}`);
+function report(r: ReturnType<typeof applyResult>) {
+  for (const c of r.stages.changed) console.log(`改起點 ${c.stageId.padEnd(12)} ${c.from.toFixed(1)} → ${c.to.toFixed(1)}  ${c.sure ? "有把握" : "待確認"}  ${c.note}`);
+  console.log(`確認起點 ${r.stages.confirmed.length} 個；校正字幕 ${r.corrected} 句；標出誰在講 ${r.labeled} 句`);
+  for (const x of r.rejected) console.log(`沒採用：${x}`);
+}
+
+/** 先備份，再寫回時間軸與逐字稿 */
+function save(r: ReturnType<typeof applyResult>) {
+  copyFileSync(tlPath, `${tlPath}.before-ai`);
+  copyFileSync(trPath, `${trPath}.before-ai`);
+  writeFileSync(tlPath, JSON.stringify(r.timeline, null, 2) + "\n");
+  writeFileSync(trPath, JSON.stringify(r.transcript, null, 2) + "\n");
 }
 
 if (cmd === "run") {
-  const transcript = JSON.parse(readFileSync(join(pkg, "transcript.json"), "utf8")) as Transcript;
   const pack = buildPack(basename(pkg.replace(/\/$/, "")), timeline, transcript, skill);
   const service = via.toLowerCase();
   const started = Date.now();
@@ -83,21 +92,18 @@ if (cmd === "run") {
   const saved = join(pkg, "work", `ai-${service}-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
   writeFileSync(saved, answer);
   const result = extractResult(answer);
-  const r = applyDecisions(timeline, result.decisions, SERVICE_NAMES[service] ?? service);
-  copyFileSync(tlPath, `${tlPath}.before-ai`);
-  writeFileSync(tlPath, JSON.stringify(r.timeline, null, 2) + "\n");
+  const r = applyResult(timeline, transcript, result, SERVICE_NAMES[service] ?? service);
+  save(r);
   report(r);
-  console.log(`耗時 ${secs} 秒；回答存在 ${saved}；已寫回 ${tlPath}（原檔備份為 timeline.json.before-ai）`);
+  console.log(`耗時 ${secs} 秒；回答存在 ${saved}；已寫回時間軸與逐字稿（原檔備份為 *.before-ai）`);
 } else if (cmd === "pack") {
-  const transcript = JSON.parse(readFileSync(join(pkg, "transcript.json"), "utf8")) as Transcript;
   process.stdout.write(buildPack(basename(pkg.replace(/\/$/, "")), timeline, transcript, skill));
 } else if (cmd === "import") {
   const result = extractResult(readFileSync(answerFile, "utf8"));
-  const r = applyDecisions(timeline, result.decisions, via);
-  copyFileSync(tlPath, `${tlPath}.before-ai`);
-  writeFileSync(tlPath, JSON.stringify(r.timeline, null, 2) + "\n");
+  const r = applyResult(timeline, transcript, result, via);
+  save(r);
   report(r);
-  console.log(`已寫回 ${tlPath}（原檔備份為 timeline.json.before-ai）`);
+  console.log("已寫回時間軸與逐字稿（原檔備份為 *.before-ai）");
 } else {
   console.error(`不認得的指令：${cmd}`);
   process.exit(1);

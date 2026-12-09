@@ -1,7 +1,7 @@
 // 畫一格畫面。檢討台與輸出影片共用這一支，教練看到的和選手看到的一樣。
 // 只用標準 Canvas 2D API，瀏覽器與 Node（@napi-rs/canvas）都能跑。
 
-import type { CoachComment, Side, Timeline, TimelineStage, Transcript } from "./types.ts";
+import type { CoachComment, Side, Timeline, TimelineStage, Transcript, TranscriptSegment } from "./types.ts";
 
 export const COLORS = {
   bg: "#14161c",
@@ -46,6 +46,21 @@ export function stageAt(tl: Timeline, t: number): TimelineStage | undefined {
   return tl.stages.find((s) => t >= s.start && t < s.end);
 }
 
+/** 此刻正在講的那一句（沒有就 undefined） */
+export function segmentAt(tr: Transcript | undefined, t: number): TranscriptSegment | undefined {
+  if (!tr) return undefined;
+  const segs = tr.segments;
+  let lo = 0;
+  let hi = segs.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (segs[mid].end <= t) lo = mid + 1;
+    else if (segs[mid].start > t) hi = mid - 1;
+    else return segs[mid];
+  }
+  return undefined;
+}
+
 export function subtitleAt(tr: Transcript | undefined, t: number): string {
   if (!tr) return "";
   // 逐字稿依時間排序，二分搜尋
@@ -62,12 +77,24 @@ export function subtitleAt(tr: Transcript | undefined, t: number): string {
 }
 
 /** 此刻每個色塊亮的程度：0 暗、0.5 半亮（可能是他）、1 亮 */
-export function litLevels(tl: Timeline, stage: TimelineStage | undefined, t: number) {
+export function litLevels(tl: Timeline, stage: TimelineStage | undefined, t: number, tr?: Transcript) {
   const lit: Record<Side, number[]> = {
     pro: new Array(tl.speakersPerSide + 1).fill(0),
     con: new Array(tl.speakersPerSide + 1).fill(0),
   };
   if (!stage) return lit;
+  // 有逐句的發言者（AI 或人工標的）：質詢、自由辯論照這句是誰講的亮
+  if (stage.type === "cross" || stage.type === "free") {
+    const code = segmentAt(tr, t)?.speaker;
+    const m = code ? /^(pro|con)(\d)?$/.exec(code) : null;
+    if (m) {
+      const side = m[1] as Side;
+      if (m[2]) lit[side][Number(m[2])] = 1;
+      else for (let p = 1; p <= tl.speakersPerSide; p++) lit[side][p] = 0.5; // 只知道是哪一方
+      return lit;
+    }
+    if (code === "chair") return lit; // 主席、旁人在講：都不亮
+  }
   if (stage.type === "free") {
     const turn = [...(stage.turns ?? [])].reverse().find((x) => x.start <= t);
     for (const side of ["pro", "con"] as Side[]) {
@@ -162,7 +189,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
   // ── 中間：正反方色塊
   const lit = st.coach
     ? { pro: [0, 0, 0, 0, 0], con: [0, 0, 0, 0, 0] }
-    : litLevels(tl, stage, st.t);
+    : litLevels(tl, stage, st.t, st.transcript);
   const n = tl.speakersPerSide;
   const boxW = 150 * u;
   const boxH = 64 * u;

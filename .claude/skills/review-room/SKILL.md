@@ -1,6 +1,6 @@
 ---
 name: review-room
-description: 練習賽檢討台的操作流程。使用者說要處理練習賽錄音或錄影、做成檢討包、跑 AI 檢查待確認、判斷自由辯論換邊、教練意見轉文字、輸出整場版或精華版影片、開檢討台時使用。
+description: 練習賽檢討台的操作流程。使用者說要處理練習賽錄音或錄影、做成檢討包、跑 AI 檢查（校正字幕、標出誰在講、確認環節起點）、判斷自由辯論換邊、教練意見轉文字、輸出整場版或精華版影片、開檢討台時使用。
 ---
 
 # 練習賽檢討台操作
@@ -44,28 +44,32 @@ uv run --group voice drr voice ../data/packages/<名稱>
 
 - 要在對齊之後跑。之後如果重跑 `drr align` 或 `drr process`，聲紋的換邊會被清掉（人工標的會保留），要再跑一次。
 
-## 3. AI 檢查待確認
+## 3. AI 檢查：校正字幕、標出誰在講、確認環節起點
+
+讓 AI 讀整份逐字稿，做三件事：
+
+- 校正語音辨識的錯字；
+- 標出質詢、自由辯論每句是誰講的，檢討台與影片的色塊會逐句換人亮；
+- 確認待確認環節的起點。
+
+判斷規則只有一份：`web/src/agent-skill.md`。三種做法都用同一份匯出檔、同一個匯入檢查。
 
 先問使用者用哪種（沒指定就用 a）：
 
-**a. 你直接在對話裡檢查**
+**a. 你直接在對話裡做**
 
-1. 讀線索：
+1. 產生匯出檔，存到檢討包的 `work/`：
    ```sh
-   cd processing
-   uv run drr review-context ../data/packages/<名稱>
+   cd web
+   node scripts/agent.ts pack ../data/packages/<名稱> > ../data/packages/<名稱>/work/ai-pack.md
    ```
-   會列出全部環節的起點，以及每個待確認環節的前後環節、附近的開始候選、起點前 90 秒到後 45 秒的逐字稿（含停頓）。要看特定環節加 `--stage <id>`，要看全部加 `--all`；需要更多逐字稿可以直接讀檢討包的 `transcript.json`。
-2. 判斷每個待確認環節的起點：**照 `web/src/agent-skill.md` 的規則**。這份也是匯出給其他 AI 的同一套規則，不要另外發明。看不出來就不要改。
-3. 寫回：
+2. 讀這個檔案，**完全照裡面的規則作答**，不要另外發明規則。
+   - 字幕只修語音辨識的錯字，不改意思、不潤飾。
+   - 看不出來就不改、不標。
+3. 把你的回答（說明加 JSON）寫進 `../data/packages/<名稱>/work/ai-answer.md`，再匯入：
    ```sh
-   # 改起點（秒），有把握加 --sure
-   uv run drr set-stage ../data/packages/<名稱> <環節 id> --start <秒> --note "<一句理由>" --sure
-   # 起點沒問題，只確認
-   uv run drr set-stage ../data/packages/<名稱> <環節 id> --note "<一句理由>" --sure
-   # 沒把握：改了但留給使用者確認（不加 --sure）
+   node scripts/agent.ts import ../data/packages/<名稱> ../data/packages/<名稱>/work/ai-answer.md --via "對話中的 AI 代理"
    ```
-   依據是 `manual`（人工修正過）的環節不要動。
 
 **b. 叫其他家的 AI（用使用者自己的訂閱）**
 
@@ -75,13 +79,22 @@ npm run agent -- run ../data/packages/<名稱> --via codex   # 或 claude、agy
 ```
 
 - 需要該家的命令列工具已經登入：ChatGPT 用 `codex`、Claude 用 `claude`、Gemini 用 `agy`（Gemini CLI 已不支援個人帳號）。
-- 會先備份 `timeline.json.before-ai`；AI 的原始回答存在檢討包的 `work/`。
+- 一場約 1～5 分鐘。
 
 **c. 使用者自己用網頁**：檢討台「AI 檢查」→「匯出給 AI 檢查」→ 上傳到慣用的 AI → 把回答貼回來。
 
-不管哪種，都提醒一次：送到雲端 AI 的是待確認環節前後的逐字稿片段，有未成年選手要先取得同意。
+不管哪種，都要提醒一次：送到雲端 AI 的是**整份逐字稿**（不含錄音），有未成年選手要先取得同意。
 
-**回報**：一張表，列出環節、原起點 → 新起點、有沒有把握、理由，最後寫還剩幾個待確認。
+匯入會先備份 `timeline.json.before-ai`、`transcript.json.before-ai`；不合理的筆數不採用並列出原因。
+
+**回報**：
+- 校正了幾句字幕，挑幾句代表性的「原文 → 校正」。
+- 標出了幾句是誰講的。
+- 環節起點的修正表：環節、原起點 → 新起點、有沒有把握、理由。
+- 沒採用的筆數與原因。
+- 還剩幾個待確認。
+
+使用者不滿意的話：檢討台「AI 檢查」清單可以按「還原字幕」「清除誰在講」，或逐筆還原環節起點；也可以把 `*.before-ai` 換回來。
 
 ## 4. 開檢討台
 

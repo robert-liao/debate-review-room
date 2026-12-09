@@ -1,6 +1,6 @@
 // 檢討台：開檢討包、播放、發言標示、錄教練意見。
 import skillText from "./agent-skill.md?raw";
-import { acceptAgent, applyDecisions, buildPack, extractResult, revertAgent } from "./agentPack.ts";
+import { acceptAgent, applyResult, buildPack, clearAgentSpeakers, extractResult, revertAgent, revertCorrections } from "./agentPack.ts";
 import { confirmStage, findReview, markTurn, moveStageStart, nearestStageIndex, stageIndexAt } from "./edit.ts";
 import { drawFrame, timelineBarGeometry, type FrameState } from "./render.ts";
 import {
@@ -31,7 +31,8 @@ let chunks: Blob[] = [];
 let rerecordTarget: CoachComment | undefined;
 
 // 人工修正：復原用的歷史、拖動中的預覽
-const undoStack: Timeline[] = [];
+// 復原用：每一步存下修改前的時間軸與逐字稿
+const undoStack: { timeline: Timeline; transcript?: Transcript }[] = [];
 let drag: { index: number; preview?: Timeline; moved: boolean } | undefined;
 
 function say(msg: string) {
@@ -277,29 +278,33 @@ function frame() {
 }
 
 // ── 人工修正
-async function saveTimeline() {
+async function saveTimeline(withTranscript = false) {
   if (!dir || !timeline) return false;
   await writeJson(dir, "timeline.json", timeline);
+  if (withTranscript && transcript) await writeJson(dir, "transcript.json", transcript);
   return true;
 }
 
-function applyEdit(next: Timeline | undefined, msg: string) {
+/** 套用一個修改（時間軸，可以連逐字稿一起），存進復原紀錄並寫回資料夾 */
+function applyEdit(next: Timeline | undefined, msg: string, nextTranscript?: Transcript) {
   if (!next || !timeline) return;
-  undoStack.push(timeline);
+  undoStack.push({ timeline, transcript: nextTranscript ? transcript : undefined });
   if (undoStack.length > 100) undoStack.shift();
   timeline = next;
+  if (nextTranscript) transcript = nextTranscript;
   renderAIList();
-  saveTimeline()
+  saveTimeline(!!nextTranscript)
     .then((saved) => say(saved ? msg : `${msg}（開發模式：沒有寫回檔案）`))
-    .catch((e) => say(`寫回 timeline.json 失敗：${e}`));
+    .catch((e) => say(`寫回檔案失敗：${e}`));
 }
 
 function undo() {
   const prev = undoStack.pop();
   if (!prev) return say("沒有可以復原的修改");
-  timeline = prev;
+  timeline = prev.timeline;
+  if (prev.transcript) transcript = prev.transcript;
   renderAIList();
-  saveTimeline().then(() => say("已復原上一個修改")).catch((e) => say(String(e)));
+  saveTimeline(!!prev.transcript).then(() => say("已復原上一個修改")).catch((e) => say(String(e)));
 }
 
 /** 畫布座標 → 時間；不在時間軸上就回傳 undefined */
@@ -422,7 +427,7 @@ function exportForAI() {
 }
 
 function importFromAI() {
-  if (!timeline) return;
+  if (!timeline || !transcript) return;
   const text = $<HTMLTextAreaElement>("aiAnswer").value;
   const via = $<HTMLSelectElement>("aiVia").value;
   let result;
@@ -431,11 +436,15 @@ function importFromAI() {
   } catch (e) {
     return say(String(e instanceof Error ? e.message : e));
   }
-  const r = applyDecisions(timeline, result.decisions, via);
-  const parts = [`改了 ${r.changed.length} 個起點`, `確認 ${r.confirmed.length} 個`];
-  if (r.rejected.length) parts.push(`${r.rejected.length} 筆沒採用（${r.rejected.map((x) => `${x.stageId}：${x.reason}`).join("；")}）`);
+  const r = applyResult(timeline, transcript, result, via);
+  const parts = [
+    `校正 ${r.corrected} 句字幕`,
+    `標出 ${r.labeled} 句是誰講的`,
+    `改了 ${r.stages.changed.length} 個環節起點、確認 ${r.stages.confirmed.length} 個`,
+  ];
+  if (r.rejected.length) parts.push(`${r.rejected.length} 筆沒採用（${r.rejected.slice(0, 3).join("；")}${r.rejected.length > 3 ? "…" : ""}）`);
   if (result.match && result.match !== matchName()) parts.push(`注意：回答寫的場次是「${result.match}」`);
-  applyEdit(r.timeline, `AI 檢查（${via}）：${parts.join("，")}`);
+  applyEdit(r.timeline, `AI 檢查（${via}）：${parts.join("，")}`, r.transcript);
   $<HTMLTextAreaElement>("aiAnswer").value = "";
 }
 
@@ -444,6 +453,28 @@ function renderAIList() {
   if (!timeline) return;
   const items = timeline.stages.map((s, i) => ({ s, i })).filter(({ s }) => s.agentNote);
   ul.innerHTML = "";
+  const segs = transcript?.segments ?? [];
+  const nCorrected = segs.filter((x) => x.asrText !== undefined).length;
+  const nLabeled = segs.filter((x) => x.speakerBasis === "agent").length;
+  if (nCorrected || nLabeled) {
+    const li = document.createElement("li");
+    const head = document.createElement("span");
+    head.textContent = `字幕校正 ${nCorrected} 句、標出誰在講 ${nLabeled} 句`;
+    li.append(head);
+    if (nCorrected) {
+      const b = document.createElement("button");
+      b.textContent = "還原字幕";
+      b.onclick = () => applyEdit(timeline!, "已還原 AI 的字幕校正", revertCorrections(transcript!));
+      li.append(b);
+    }
+    if (nLabeled) {
+      const b = document.createElement("button");
+      b.textContent = "清除誰在講";
+      b.onclick = () => applyEdit(timeline!, "已清除 AI 標的「誰在講」", clearAgentSpeakers(transcript!));
+      li.append(b);
+    }
+    ul.append(li);
+  }
   for (const { s, i } of items) {
     const li = document.createElement("li");
     const head = document.createElement("span");
@@ -470,7 +501,7 @@ function renderAIList() {
     }
     ul.append(li);
   }
-  if (!items.length) ul.innerHTML = '<li class="hint">還沒有 AI 檢查的結果</li>';
+  if (!items.length && !nCorrected && !nLabeled) ul.innerHTML = '<li class="hint">還沒有 AI 檢查的結果</li>';
 }
 
 function isTyping(el: Element | null): boolean {
