@@ -122,11 +122,29 @@ async function toggleRecord(target?: CoachComment) {
   const { mime, ext } = pickMime();
   recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
   chunks = [];
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  // 邊錄邊備份：每秒把目前錄到的存進瀏覽器，網頁中斷了下次開啟會救回
+  const liveId = `c-${Date.now()}`;
+  const liveKey = `${pkgName}/live-${liveId}`;
+  const liveStart = performance.now();
+  recorder.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    chunks.push(e.data);
+    if (!dir) return;
+    const partial: CoachComment = {
+      id: liveId,
+      time: Math.round(recordAt * 100) / 100,
+      file: `comments/${liveId}-recovered.${ext}`,
+      duration: Math.round(((performance.now() - liveStart) / 1000) * 100) / 100,
+      text: "",
+      createdAt: new Date().toISOString(),
+    };
+    void backupPut(liveKey, { comment: partial, blob: new Blob(chunks, { type: mime }) }).catch(() => undefined);
+  };
   recorder.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());
     const blob = new Blob(chunks, { type: recorder?.mimeType || mime });
     recorder = undefined;
+    const dropLive = () => backupDelete(liveKey).catch(() => undefined);
     const old = rerecordTarget;
     rerecordTarget = undefined;
     // 一般錄意見：錄完接著播比賽（暫停、講評、繼續）。重錄：停在原地
@@ -147,10 +165,12 @@ async function toggleRecord(target?: CoachComment) {
       renderCommentList();
       if (!dir) {
         say("開發模式：意見只留在這個分頁，沒有寫回資料夾");
+        await dropLive();
         return;
       }
       // 先存瀏覽器，再寫回資料夾
       await backupPut(`${pkgName}/${id}`, { comment: c, blob });
+      await dropLive(); // 完整的備份已經存好，邊錄邊存的那份可以丟了
       await writeBlob(dir, c.file, blob);
       await saveComments();
       await backupDelete(`${pkgName}/${id}`);
@@ -161,7 +181,7 @@ async function toggleRecord(target?: CoachComment) {
     }
   };
   recordStart = performance.now();
-  recorder.start();
+  recorder.start(1000);
   say(target ? `重錄 ${fmt(target.time)} 的意見中…再按一次 R 結束` : "錄音中…再按一次 R 結束");
 }
 
@@ -179,7 +199,7 @@ async function restoreBackups() {
   }
   if (restored) {
     await saveComments();
-    say(`從瀏覽器備份補回 ${restored} 則教練意見`);
+    say(`從瀏覽器備份補回 ${restored} 則教練意見（包含錄到一半中斷的）`);
   }
 }
 
