@@ -162,7 +162,7 @@ for (let f = 0; f < frames; f++) {
   drawFrame(ctx, W, H, st);
   const img = ctx.getImageData(0, 0, W, H);
   await write(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength));
-  if (f % (FPS * 300) === 0) {
+  if (f % (FPS * 60) === 0) {
     process.stdout.write(`\r${Math.round((f / frames) * 100)}%`);
   }
 }

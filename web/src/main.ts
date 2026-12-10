@@ -29,6 +29,7 @@ let recordStart = 0;
 let recordAt = 0;
 let chunks: Blob[] = [];
 let rerecordTarget: CoachComment | undefined;
+let exporting = false;
 
 // 人工修正：復原用的歷史、拖動中的預覽
 // 復原用：每一步存下修改前的時間軸與逐字稿
@@ -97,6 +98,13 @@ async function saveMatch() {
 // ── 教練意見
 async function saveComments() {
   if (!dir) return;
+  // 意見的文字是處理流程（drr comments）寫進檔案的；頁面手上的可能是舊的，
+  // 存檔前先把檔案裡已經有的文字補回來，不然會被空白蓋掉
+  const disk = (await readJson<CommentsFile>(dir, "comments.json"))?.comments ?? [];
+  for (const c of comments) {
+    const d = disk.find((x) => x.id === c.id && x.file === c.file);
+    if (!c.text && d?.text) c.text = d.text;
+  }
   comments.sort((a, b) => a.time - b.time);
   const data: CommentsFile = { schema: 1, comments };
   await writeJson(dir, "comments.json", data);
@@ -116,6 +124,10 @@ function pickMime(): { mime: string; ext: string } {
 async function toggleRecord(target?: CoachComment) {
   if (recorder) {
     recorder.stop();
+    return;
+  }
+  if (exporting) {
+    say("正在輸出影片，做完再錄意見");
     return;
   }
   audio.pause();
@@ -408,6 +420,98 @@ $("saveMatch").onclick = () => saveMatch().catch((e) => say(String(e)));
 $<HTMLSelectElement>("speed").onchange = (e) =>
   (audio.playbackRate = Number((e.target as HTMLSelectElement).value));
 $<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTMLInputElement).checked);
+
+// ── 輸出影片：呼叫本機伺服器的 /api/export（見 server/exportApi.ts）
+const videoBtn = $<HTMLButtonElement>("videoExport");
+const videoStatus = $<HTMLDivElement>("videoStatus");
+
+async function checkExportServer() {
+  try {
+    const r = await fetch("/api/export/ping");
+    if (!r.ok) throw new Error();
+    const info = (await r.json()) as { packages: string };
+    videoBtn.disabled = false;
+    videoBtn.title = `輸出 ${info.packages} 裡的檢討包`;
+  } catch {
+    videoBtn.disabled = true;
+    videoStatus.textContent = "要用處理工具附的本機伺服器開檢討台，才能在這裡輸出影片（cd web && npm run build && npx vite preview）。";
+  }
+}
+
+async function reloadComments() {
+  if (dir) comments = (await readJson<CommentsFile>(dir, "comments.json"))?.comments ?? comments;
+  else if (devPkg) {
+    const r = await fetch(`/@fs${devPkg}/comments.json`);
+    if (r.ok) comments = ((await r.json()) as CommentsFile).comments;
+  }
+  renderCommentList();
+}
+
+async function exportVideo() {
+  if (exporting || !timeline) return;
+  if (recorder) {
+    say("先把意見錄完再輸出影片");
+    return;
+  }
+  exporting = true;
+  videoBtn.disabled = true;
+  const lines: string[] = [];
+  const show = (step?: string, progress?: string) => {
+    if (step) lines.push(step);
+    videoStatus.textContent = [...lines, progress ?? ""].filter(Boolean).join("\n");
+  };
+  show("開始輸出…");
+  try {
+    const res = await fetch("/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: matchName(), comments: comments.map((c) => ({ id: c.id, file: c.file })) }),
+    });
+    if (!res.ok || !res.body) throw new Error(await res.text());
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    let finished = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      const parts = buf.split("\n");
+      buf = parts.pop() ?? "";
+      for (const part of parts) {
+        if (!part.trim()) continue;
+        const ev = JSON.parse(part) as
+          | { type: "step"; msg: string }
+          | { type: "progress"; msg: string }
+          | { type: "done"; files: string[]; dir: string }
+          | { type: "error"; msg: string };
+        if (ev.type === "step") show(ev.msg);
+        else if (ev.type === "progress") show(undefined, ev.msg);
+        else if (ev.type === "done") {
+          finished = true;
+          lines.length = 0;
+          show(`完成：${ev.files.join("、")}\n在 ${ev.dir}`);
+          say("影片輸出完成");
+        } else {
+          finished = true;
+          lines.length = 0;
+          show(`沒有輸出：${ev.msg}`);
+          say("影片沒有輸出");
+        }
+      }
+    }
+    if (!finished) show("連線中斷，不確定有沒有輸出完成");
+    await reloadComments(); // 轉好的意見文字讀回來
+  } catch (e) {
+    lines.length = 0;
+    show(`沒有輸出：${e instanceof Error ? e.message : e}`);
+  } finally {
+    exporting = false;
+    videoBtn.disabled = false;
+  }
+}
+
+$("videoExport").onclick = () => void exportVideo();
+void checkExportServer();
 
 // ── AI 檢查
 function matchName(): string {

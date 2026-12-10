@@ -39,6 +39,7 @@
       .ai-import { margin: 8px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
       .ai-note { color: #b4b9c6; }
       .bad { color: #f08a8a; }
+      #videoStatus { margin-top: 6px; white-space: pre-line; }
       ul { padding-left: 0; margin: 0; list-style: none; }
       li { margin: 6px 0; padding: 6px 0; border-top: 1px solid #252a34; }
       li span { display: block; margin-bottom: 4px; }
@@ -93,6 +94,10 @@
       <aside class="side">
         <h3>教練意見</h3>
         <ul id="comments"></ul>
+        <h3>輸出影片</h3>
+        <p class="hint">把比賽和教練意見做成影片：精華版（每則意見前帶 30 秒比賽）與整場版。教練意見會先轉成文字當字幕。一場約需幾分鐘，做好的影片在檢討包資料夾的 exports 裡。</p>
+        <button id="videoExport">輸出影片</button>
+        <div id="videoStatus" class="hint"></div>
         <h3>AI 檢查</h3>
         <p class="hint">讓 AI 讀整份逐字稿：校正字幕錯字、標出質詢與自由辯論每句是誰講的、確認待確認環節的起點。匯出檔案，上傳到你慣用的 AI（ChatGPT、Gemini、Claude…），請它「照檔案做」，再把回答整段貼回來。檔案含整份逐字稿（不含錄音）；有未成年選手要先取得同意。</p>
         <button id="aiExport">匯出給 AI 檢查</button>
