@@ -96,15 +96,82 @@ export function litLevels(tl: Timeline, stage: TimelineStage | undefined, t: num
     if (code === "chair") return lit; // 主席、旁人在講：都不亮
   }
   if (stage.type === "free") {
-    const turn = [...(stage.turns ?? [])].reverse().find((x) => x.start <= t);
+    // 這句沒標發言者：照此刻是哪一方的發言時間（和計時一致）；不知道就兩方都半亮
+    const span = freeDebateSpans(stage, tr).find((x) => x.start <= t && t < x.end);
     for (const side of ["pro", "con"] as Side[]) {
-      const level = turn ? (turn.side === side ? 0.5 : 0) : 0.5;
+      const level = span ? (span.side === side ? 0.5 : 0) : 0.5;
       for (let p = 1; p <= tl.speakersPerSide; p++) lit[side][p] = level;
     }
     return lit;
   }
   for (const sp of stage.speakers) lit[sp.side][sp.position] = 1;
   return lit;
+}
+
+export interface SideSpan {
+  start: number;
+  end: number;
+  side: Side;
+}
+
+const SIDE_RE = /^(pro|con)/;
+
+/**
+ * 自由辯論中，每一段時間算哪一方的發言時間（計時與色塊共用）。
+ * - 有逐句發言者（AI 或人工標的）就照句子：同一方連續的句子，中間的停頓也算這一方；
+ *   換到另一方、或主席講話時，中間的空檔不算任何一方。
+ * - 沒有就照換邊：每段算到下一次換邊。第一次換邊前的時間算另一方（換邊的意思是從另一方換過來）。
+ * - 兩者都沒有：回傳空陣列，表示不知道。
+ */
+export function freeDebateSpans(stage: TimelineStage, tr?: Transcript): SideSpan[] {
+  const spans: SideSpan[] = [];
+  const segs = (tr?.segments ?? []).filter((s) => s.speaker && s.end > stage.start && s.start < stage.end);
+  if (segs.some((s) => SIDE_RE.test(s.speaker!))) {
+    let open = false; // 上一段還能接著延長（中間沒有主席、沒換邊）
+    for (const s of segs) {
+      const m = SIDE_RE.exec(s.speaker!);
+      if (!m) {
+        open = false;
+        continue;
+      }
+      const side = m[1] as Side;
+      const start = Math.max(s.start, stage.start);
+      const end = Math.min(s.end, stage.end);
+      const last = spans[spans.length - 1];
+      if (open && last.side === side) last.end = Math.max(last.end, end);
+      else spans.push({ start, end, side });
+      open = true;
+    }
+    return spans;
+  }
+  const turns = (stage.turns ?? [])
+    .filter((x) => x.start < stage.end)
+    .sort((a, b) => a.start - b.start);
+  if (!turns.length) return spans;
+  if (turns[0].start > stage.start + 1) {
+    spans.push({ start: stage.start, end: turns[0].start, side: turns[0].side === "pro" ? "con" : "pro" });
+  }
+  turns.forEach((turn, k) => {
+    const start = Math.max(turn.start, stage.start);
+    const end = k + 1 < turns.length ? turns[k + 1].start : stage.end;
+    const last = spans[spans.length - 1];
+    if (last && last.side === turn.side) last.end = end;
+    else if (end > start) spans.push({ start, end, side: turn.side });
+  });
+  return spans;
+}
+
+/**
+ * 自由辯論雙方各自的計時：到 t 為止各用了幾秒、此刻計誰的時間、每方的時限。
+ * 每方時限是環節時長的一半（自由辯論的 duration 是雙方合計）。不知道誰在講時回傳 undefined。
+ */
+export function freeClocks(stage: TimelineStage, t: number, tr?: Transcript) {
+  const spans = freeDebateSpans(stage, tr);
+  if (!spans.length) return undefined;
+  const used: Record<Side, number> = { pro: 0, con: 0 };
+  for (const x of spans) used[x.side] += Math.max(0, Math.min(x.end, t) - x.start);
+  const running = spans.find((x) => x.start <= t && t < x.end)?.side;
+  return { used, running, limit: (stage.duration || stage.end - stage.start) / 2 };
 }
 
 function fmtClock(sec: number): string {
@@ -151,6 +218,16 @@ export function stageColor(stage: TimelineStage): string {
   return side === "con" ? COLORS.con : side === "pro" ? COLORS.pro : COLORS.muted;
 }
 
+// 色塊的尺寸（720p 基準）；計時與色塊要對齊同一欄
+const BOX_W = 150;
+const BOX_GAP = 18;
+
+/** 正方／反方那一欄的中心 x */
+function sideColumnX(side: Side, w: number, u: number): number {
+  const half = (BOX_W + BOX_GAP / 2) * u;
+  return side === "pro" ? 90 * u + half : w - 90 * u - half;
+}
+
 export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, st: FrameState) {
   const tl = st.timeline;
   const u = h / 720; // 以 720p 為基準縮放
@@ -167,10 +244,21 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
   const title = st.coach ? "教練意見" : stage ? stage.title : "（環節之間）";
   ctx.fillText(title, w / 2, 60 * u);
   if (stage && !st.coach) {
-    const dur = stage.duration || stage.end - stage.start;
-    ctx.font = `${28 * u}px ${FONT}`;
-    ctx.fillStyle = COLORS.muted;
-    ctx.fillText(`${fmtClock(st.t - stage.start)} / ${fmtClock(dur)}`, w / 2, 108 * u);
+    const clocks = stage.type === "free" ? freeClocks(stage, st.t, st.transcript) : undefined;
+    if (clocks) {
+      // 自由辯論：正反方各自計時，畫在各方色塊的正上方；正在計時的一方用該方顏色
+      for (const side of ["pro", "con"] as Side[]) {
+        const running = clocks.running === side;
+        ctx.font = `${running ? "600 " : ""}${28 * u}px ${FONT}`;
+        ctx.fillStyle = running ? (side === "pro" ? COLORS.pro : COLORS.con) : COLORS.muted;
+        ctx.fillText(`${fmtClock(clocks.used[side])} / ${fmtClock(clocks.limit)}`, sideColumnX(side, w, u), 108 * u);
+      }
+    } else {
+      const dur = stage.duration || stage.end - stage.start;
+      ctx.font = `${28 * u}px ${FONT}`;
+      ctx.fillStyle = COLORS.muted;
+      ctx.fillText(`${fmtClock(st.t - stage.start)} / ${fmtClock(dur)}`, w / 2, 108 * u);
+    }
     if (st.editing && stage.needsReview) {
       ctx.fillStyle = COLORS.review;
       ctx.font = `${20 * u}px ${FONT}`;
@@ -191,16 +279,16 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
     ? { pro: [0, 0, 0, 0, 0], con: [0, 0, 0, 0, 0] }
     : litLevels(tl, stage, st.t, st.transcript);
   const n = tl.speakersPerSide;
-  const boxW = 150 * u;
+  const boxW = BOX_W * u;
   const boxH = 64 * u;
-  const gap = 18 * u;
+  const gap = BOX_GAP * u;
   const top = 175 * u;
   for (const side of ["pro", "con"] as Side[]) {
-    const x = side === "pro" ? 90 * u : w - 90 * u - boxW * 2 - gap;
+    const colX = sideColumnX(side, w, u);
+    const x = colX - boxW - gap / 2;
     ctx.fillStyle = COLORS.muted;
     ctx.font = `600 ${26 * u}px ${FONT}`;
     ctx.textAlign = "center";
-    const colX = x + boxW + gap / 2;
     ctx.fillText(tl.sideLabels[side], colX, top);
     for (let p = 1; p <= n; p++) {
       const bx = x + (boxW * 2 + gap - boxW * 1.6) / 2;
