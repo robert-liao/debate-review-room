@@ -26,8 +26,8 @@ export interface FrameState {
   transcript?: Transcript;
   comments: CoachComment[];
   showSubtitles: boolean;
-  /** 正在播教練意見時：這則意見（畫面停在它的時間點） */
-  coach?: { comment: CoachComment; elapsed: number };
+  /** 正在播教練意見時：這則意見、播了幾秒、實際長度（畫面停在它的時間點；長度用來替字幕翻頁） */
+  coach?: { comment: CoachComment; elapsed: number; duration?: number };
   /** 正在錄教練意見 */
   recording?: boolean;
   /** 檢討台才畫的修正輔助（環節起點刻度、人工標示）；輸出影片不畫 */
@@ -59,21 +59,6 @@ export function segmentAt(tr: Transcript | undefined, t: number): TranscriptSegm
     else return segs[mid];
   }
   return undefined;
-}
-
-export function subtitleAt(tr: Transcript | undefined, t: number): string {
-  if (!tr) return "";
-  // 逐字稿依時間排序，二分搜尋
-  const segs = tr.segments;
-  let lo = 0;
-  let hi = segs.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (segs[mid].end <= t) lo = mid + 1;
-    else if (segs[mid].start > t) hi = mid - 1;
-    else return segs[mid].text;
-  }
-  return "";
 }
 
 /** 此刻每個色塊亮的程度：0 暗、0.5 半亮（可能是他）、1 亮 */
@@ -197,8 +182,8 @@ function mix(hex: string, level: number): string {
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
 
-/** 把文字依寬度折行，最多 maxLines 行（超過的從前面截掉，保留最新的內容） */
-function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, maxLines: number): string[] {
+/** 把文字依寬度折行 */
+function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const ch of text) {
@@ -208,7 +193,25 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, maxLin
     } else line += ch;
   }
   if (line) lines.push(line);
-  return lines.slice(-maxLines);
+  return lines;
+}
+
+/**
+ * 字幕太長時分頁：每頁 perPage 行，依講到哪裡（progress：0～1）決定顯示哪一頁。
+ * 每頁顯示的時間照字數比例分配（字多的頁停久一點）。
+ */
+export function subtitlePage(lines: string[], perPage: number, progress: number): string[] {
+  if (lines.length <= perPage) return lines;
+  const pages: string[][] = [];
+  for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
+  const total = lines.reduce((s, l) => s + l.length, 0) || 1;
+  const p = Math.min(Math.max(progress, 0), 1);
+  let acc = 0;
+  for (const page of pages) {
+    acc += page.reduce((s, l) => s + l.length, 0);
+    if (p < acc / total) return page;
+  }
+  return pages[pages.length - 1];
 }
 
 export function stageColor(stage: TimelineStage): string {
@@ -318,11 +321,21 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
   // ── 字幕
   const subTop = 470 * u;
   let sub = "";
-  if (st.coach) sub = st.coach.comment.text;
-  else if (st.showSubtitles) sub = subtitleAt(st.transcript, st.t);
+  let progress = 0; // 這段字幕講到哪裡（0～1），太長時用來翻頁
+  if (st.coach) {
+    sub = st.coach.comment.text;
+    const dur = st.coach.duration || st.coach.comment.duration;
+    progress = dur > 0 ? st.coach.elapsed / dur : 0;
+  } else if (st.showSubtitles) {
+    const seg = segmentAt(st.transcript, st.t);
+    if (seg) {
+      sub = seg.text;
+      progress = seg.end > seg.start ? (st.t - seg.start) / (seg.end - seg.start) : 0;
+    }
+  }
   if (sub) {
     ctx.font = `${30 * u}px ${FONT}`;
-    const lines = wrap(ctx, sub, w - 200 * u, 2);
+    const lines = subtitlePage(wrap(ctx, sub, w - 200 * u), 2, progress);
     ctx.fillStyle = st.coach ? COLORS.coach : COLORS.text;
     lines.forEach((ln, i) => ctx.fillText(ln, w / 2, subTop + i * 44 * u));
   }

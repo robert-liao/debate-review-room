@@ -157,7 +157,7 @@ for (let f = 0; f < frames; f++) {
     transcript,
     comments,
     showSubtitles: true,
-    coach: p.kind === "comment" ? { comment: p.comment!, elapsed: local } : undefined,
+    coach: p.kind === "comment" ? { comment: p.comment!, elapsed: local, duration: p.length } : undefined,
   };
   drawFrame(ctx, W, H, st);
   const img = ctx.getImageData(0, 0, W, H);

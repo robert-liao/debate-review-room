@@ -1,7 +1,7 @@
 // node --test src/render.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { freeClocks, freeDebateSpans, litLevels } from "./render.ts";
+import { freeClocks, freeDebateSpans, litLevels, subtitlePage } from "./render.ts";
 import type { Timeline, TimelineStage, Transcript } from "./types.ts";
 
 function free(turns?: TimelineStage["turns"]): TimelineStage {
@@ -71,4 +71,18 @@ test("人工標的換邊優先於逐句發言者，色塊也跟著換邊", () =>
   assert.deepEqual(litLevels(tl, st, 123, TR), { pro: [0, 0.5, 0.5, 0.5], con: [0, 0, 0, 0] });
   // 和換邊同方的句子照樣照句子亮（101 秒是正方一辯）
   assert.deepEqual(litLevels(tl, st, 102, TR), { pro: [0, 1, 0, 0], con: [0, 0, 0, 0] });
+});
+
+test("字幕太長就分頁：每頁兩行，照講到哪裡換頁", () => {
+  const lines = ["一一一一", "二二二二", "三三三三", "四四四四", "五五"];
+  // 不到兩行：整段顯示
+  assert.deepEqual(subtitlePage(lines.slice(0, 2), 2, 0.9), lines.slice(0, 2));
+  // 三頁，字數 8、8、2：前 8/18 是第一頁，再來 8/18 是第二頁，最後一頁
+  assert.deepEqual(subtitlePage(lines, 2, 0), ["一一一一", "二二二二"]);
+  assert.deepEqual(subtitlePage(lines, 2, 0.4), ["一一一一", "二二二二"]);
+  assert.deepEqual(subtitlePage(lines, 2, 0.5), ["三三三三", "四四四四"]);
+  assert.deepEqual(subtitlePage(lines, 2, 0.95), ["五五"]);
+  // 超出範圍（例如意見長度記得不準）停在頭尾
+  assert.deepEqual(subtitlePage(lines, 2, 1.3), ["五五"]);
+  assert.deepEqual(subtitlePage(lines, 2, -1), ["一一一一", "二二二二"]);
 });

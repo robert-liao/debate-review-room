@@ -280,7 +280,12 @@ function frame() {
       showSubtitles,
       recording: !!recorder,
       coach: playingComment
-        ? { comment: playingComment.comment, elapsed: playingComment.el.currentTime }
+        ? {
+            comment: playingComment.comment,
+            elapsed: playingComment.el.currentTime,
+            // 瀏覽器錄的 webm 常讀不到長度，讀不到就用存檔時記的長度
+            duration: Number.isFinite(playingComment.el.duration) ? playingComment.el.duration : undefined,
+          }
         : undefined,
     };
     drawFrame(ctx, canvas.width, canvas.height, st);
