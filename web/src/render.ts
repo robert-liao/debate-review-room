@@ -83,11 +83,14 @@ export function litLevels(tl: Timeline, stage: TimelineStage | undefined, t: num
     con: new Array(tl.speakersPerSide + 1).fill(0),
   };
   if (!stage) return lit;
+  // 自由辯論：此刻算哪一方的發言時間（和計時同一套）
+  const span = stage.type === "free" ? freeDebateSpans(stage, tr).find((x) => x.start <= t && t < x.end) : undefined;
   // 有逐句的發言者（AI 或人工標的）：質詢、自由辯論照這句是誰講的亮
   if (stage.type === "cross" || stage.type === "free") {
     const code = segmentAt(tr, t)?.speaker;
     const m = code ? /^(pro|con)(\d)?$/.exec(code) : null;
-    if (m) {
+    // 自由辯論中人工標的換邊和這句不同方時，以換邊為準
+    if (m && (!span || span.side === m[1])) {
       const side = m[1] as Side;
       if (m[2]) lit[side][Number(m[2])] = 1;
       else for (let p = 1; p <= tl.speakersPerSide; p++) lit[side][p] = 0.5; // 只知道是哪一方
@@ -96,8 +99,7 @@ export function litLevels(tl: Timeline, stage: TimelineStage | undefined, t: num
     if (code === "chair") return lit; // 主席、旁人在講：都不亮
   }
   if (stage.type === "free") {
-    // 這句沒標發言者：照此刻是哪一方的發言時間（和計時一致）；不知道就兩方都半亮
-    const span = freeDebateSpans(stage, tr).find((x) => x.start <= t && t < x.end);
+    // 這句沒標發言者：照此刻是哪一方的發言時間；不知道就兩方都半亮
     for (const side of ["pro", "con"] as Side[]) {
       const level = span ? (span.side === side ? 0.5 : 0) : 0.5;
       for (let p = 1; p <= tl.speakersPerSide; p++) lit[side][p] = level;
@@ -118,45 +120,37 @@ const SIDE_RE = /^(pro|con)/;
 
 /**
  * 自由辯論中，每一段時間算哪一方的發言時間（計時與色塊共用）。
- * - 有逐句發言者（AI 或人工標的）就照句子：同一方連續的句子，中間的停頓也算這一方；
- *   換到另一方、或主席講話時，中間的空檔不算任何一方。
- * - 沒有就照換邊：每段算到下一次換邊。第一次換邊前的時間算另一方（換邊的意思是從另一方換過來）。
- * - 兩者都沒有：回傳空陣列，表示不知道。
+ * 計時一直算在最後開口的那一方，直到另一方開口（停頓、主席講話都不換）。換邊點從哪來：
+ * - 有人工標的換邊（← →）：照換邊，人工優先。
+ * - 否則有逐句發言者（AI 檢查）：每次換另一方的句子開口就換邊；第一句之前算第一句那一方。
+ * - 否則照換邊（聲音判斷）：第一次換邊前的時間算另一方（換邊的意思是從另一方換過來）。
+ * - 都沒有：回傳空陣列，表示不知道。
  */
 export function freeDebateSpans(stage: TimelineStage, tr?: Transcript): SideSpan[] {
-  const spans: SideSpan[] = [];
-  const segs = (tr?.segments ?? []).filter((s) => s.speaker && s.end > stage.start && s.start < stage.end);
-  if (segs.some((s) => SIDE_RE.test(s.speaker!))) {
-    let open = false; // 上一段還能接著延長（中間沒有主席、沒換邊）
-    for (const s of segs) {
-      const m = SIDE_RE.exec(s.speaker!);
-      if (!m) {
-        open = false;
-        continue;
-      }
+  const turns = [...(stage.turns ?? [])].sort((a, b) => a.start - b.start);
+  let events: { start: number; side: Side }[] = turns;
+  if (!turns.some((x) => x.basis === "manual")) {
+    const fromSegs: { start: number; side: Side }[] = [];
+    for (const s of tr?.segments ?? []) {
+      const m = s.speaker ? SIDE_RE.exec(s.speaker) : null;
+      if (!m || s.end <= stage.start || s.start >= stage.end) continue;
       const side = m[1] as Side;
-      const start = Math.max(s.start, stage.start);
-      const end = Math.min(s.end, stage.end);
-      const last = spans[spans.length - 1];
-      if (open && last.side === side) last.end = Math.max(last.end, end);
-      else spans.push({ start, end, side });
-      open = true;
+      if (fromSegs.at(-1)?.side !== side) fromSegs.push({ start: fromSegs.length ? s.start : stage.start, side });
     }
-    return spans;
+    if (fromSegs.length) events = fromSegs;
   }
-  const turns = (stage.turns ?? [])
-    .filter((x) => x.start < stage.end)
-    .sort((a, b) => a.start - b.start);
-  if (!turns.length) return spans;
-  if (turns[0].start > stage.start + 1) {
-    spans.push({ start: stage.start, end: turns[0].start, side: turns[0].side === "pro" ? "con" : "pro" });
+  events = events.filter((x) => x.start < stage.end);
+  const spans: SideSpan[] = [];
+  if (!events.length) return spans;
+  if (events[0].start > stage.start + 1) {
+    spans.push({ start: stage.start, end: events[0].start, side: events[0].side === "pro" ? "con" : "pro" });
   }
-  turns.forEach((turn, k) => {
-    const start = Math.max(turn.start, stage.start);
-    const end = k + 1 < turns.length ? turns[k + 1].start : stage.end;
-    const last = spans[spans.length - 1];
-    if (last && last.side === turn.side) last.end = end;
-    else if (end > start) spans.push({ start, end, side: turn.side });
+  events.forEach((ev, k) => {
+    const start = Math.max(ev.start, stage.start);
+    const end = k + 1 < events.length ? events[k + 1].start : stage.end;
+    const last = spans.at(-1);
+    if (last && last.side === ev.side) last.end = end;
+    else if (end > start) spans.push({ start, end, side: ev.side });
   });
   return spans;
 }
