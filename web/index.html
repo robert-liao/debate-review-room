@@ -12,18 +12,21 @@
       header { flex: none; display: flex; gap: 12px; align-items: center; padding: 6px 14px; background: #181b22; }
       header h1 { font-size: 16px; margin: 0 8px 0 0; }
       #status { color: #8a90a0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      /* 一個畫面看完：左邊畫面＋播放控制，右邊側欄（快捷鍵、意見、場次資訊）自己捲動 */
+      /* 一個畫面看完：左邊畫面＋播放控制＋快捷鍵提示，右邊側欄（意見、AI 檢查、場次資訊）自己捲動 */
       main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; padding: 10px 12px; }
       main[hidden] { display: none; }
       .stage { min-height: 0; display: flex; flex-direction: column; align-items: center; }
-      /* 畫面依視窗高度縮放：扣掉標題列、播放控制列與留白約 110px */
-      canvas { display: block; aspect-ratio: 16 / 9; width: min(100%, calc((100vh - 110px) * 16 / 9)); border-radius: 8px; cursor: pointer; }
+      /* 畫面依視窗高度縮放：扣掉標題列、播放控制列、兩行快捷鍵提示與留白約 160px */
+      canvas { display: block; aspect-ratio: 16 / 9; width: min(100%, calc((100vh - 160px) * 16 / 9)); border-radius: 8px; cursor: pointer; }
       .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
       .side { min-height: 0; overflow-y: auto; background: #14161c; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
       .side h3 { font-size: 14px; margin: 12px 0 6px; }
       .side h3:first-child { margin-top: 0; }
-      .keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; color: #b4b9c6; }
-      .keys kbd { font-family: inherit; color: #e8eaf0; background: #252a34; border: 1px solid #3a3f4b; border-radius: 4px; padding: 0 5px; white-space: nowrap; justify-self: start; }
+      /* 快捷鍵提示：畫面正下方兩行，一直看得到 */
+      .keys { display: flex; flex-wrap: wrap; gap: 2px 14px; justify-content: center; margin-top: 6px; font-size: 12px; color: #8a90a0; }
+      .keys b { color: #b4b9c6; font-weight: 600; }
+      .keys span { white-space: nowrap; }
+      .keys kbd { font-family: inherit; color: #e8eaf0; background: #252a34; border: 1px solid #3a3f4b; border-radius: 4px; padding: 0 4px; margin-right: 3px; }
       button, select, input { font: inherit; font-size: 14px; }
       button { padding: 5px 10px; border-radius: 6px; border: 1px solid #3a3f4b; background: #252a34; color: inherit; cursor: pointer; }
       button:hover { background: #2f3542; }
@@ -70,6 +73,22 @@
           <label><input type="checkbox" id="subs" checked /> 字幕</label>
           <button id="recBtn">● 錄教練意見</button>
         </div>
+        <div class="keys">
+          <span><kbd>空白鍵</kbd>播放／暫停</span>
+          <span><kbd>J</kbd><kbd>L</kbd>倒回／快轉 10 秒</span>
+          <span><kbd>R</kbd>暫停並錄意見，再按一次存檔並接著播</span>
+          <span><kbd>點時間軸</kbd>跳轉</span>
+        </div>
+        <div class="keys">
+          <b>修正環節</b>
+          <span><kbd>]</kbd><kbd>[</kbd>下一個／上一個待確認</span>
+          <span><kbd>N</kbd>此刻是環節開始</span>
+          <span><kbd>拖動刻度</kbd>改起點</span>
+          <span><kbd>Enter</kbd>確認此環節</span>
+          <span><kbd>←</kbd><kbd>→</kbd>自由辯論換正方／反方</span>
+          <span><kbd>⌘／Ctrl＋Z</kbd>復原</span>
+          <span>（修改直接寫回 timeline.json）</span>
+        </div>
       </section>
       <aside class="side">
         <h3>教練意見</h3>
@@ -90,23 +109,6 @@
           <button id="aiImport">匯入</button>
         </div>
         <ul id="aiList"></ul>
-        <h3>快捷鍵</h3>
-        <div class="keys">
-          <kbd>空白鍵</kbd><span>播放／暫停</span>
-          <kbd>J ／ L</kbd><span>倒回／快轉 10 秒</span>
-          <kbd>R</kbd><span>暫停並錄意見，再按一次存檔並接著播</span>
-          <kbd>點時間軸</kbd><span>跳轉</span>
-        </div>
-        <h3>修正環節</h3>
-        <div class="keys">
-          <kbd>] ／ [</kbd><span>下一個／上一個待確認</span>
-          <kbd>N</kbd><span>此刻是環節開始（改起點最近的環節）</span>
-          <kbd>拖動刻度</kbd><span>改環節起點</span>
-          <kbd>Enter</kbd><span>確認此環節沒問題</span>
-          <kbd>← ／ →</kbd><span>自由辯論中：換正方／換反方</span>
-          <kbd>⌘＋Z</kbd><span>復原</span>
-        </div>
-        <p class="hint">修改會直接寫回 timeline.json。</p>
         <details class="match">
           <summary>場次資訊（辯題、隊名，可留空）</summary>
           <label>辯題 <input type="text" id="topic" /></label>
