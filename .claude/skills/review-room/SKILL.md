@@ -15,7 +15,7 @@ description: 練習賽檢討台的操作流程。使用者說要處理練習賽�
   (cd processing && uv sync)
   (cd web && npm install)
   ```
-- **隱私**：這是公開 repo，`data/` 裡的東西一律不 commit。回報時只說數字與判斷，不大段貼逐字稿。私人 repo 照該 repo 的 `AGENTS.md`。
+- **隱私**：這是公開 repo，`data/` 裡的東西一律不 commit。回報時只說數字與判斷，不大段貼逐字稿。私人 repo 照該 repo 的 `AGENTS.md`；使用者說「存一下」就照公開 repo `AGENTS.md`「內部文件與練習賽資料」存檔。
 - **費時的指令**（語音轉文字、輸出影片）用背景執行，等完成通知再回報，不要一直輪詢。
 
 ## 1. 處理新的練習賽紀錄

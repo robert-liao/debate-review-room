@@ -10,7 +10,7 @@
 |---|---|
 | 所有任務 | `docs/domain-model.md`：名詞與檢討包格式。文件、程式、介面文字都用這裡的名詞；名詞變動先改這份 |
 | 寫程式、改流程 | 再讀 `docs/architecture.md` |
-| 要做決定、問進度 | `docs/decisions.md`（已決定、暫行、待決）與 `docs/roadmap.md`（階段與驗收）：**不在公開 repo**，見下方「內部文件」 |
+| 要做決定、問進度 | `docs/decisions.md`（已決定、暫行、待決）與 `docs/roadmap.md`（階段與驗收）：**不在公開 repo**，見下方「內部文件與練習賽資料」 |
 | 加或改賽制 | `formats/README.md` |
 | 使用者要處理錄音、跑 AI 檢查、輸出影片等操作 | `.claude/skills/review-room/SKILL.md`（照步驟做） |
 
@@ -23,12 +23,20 @@
 - 賽制細節寫在 `formats/` 的賽制檔，不寫死在程式裡。
 - 賽制規則以使用者提供的規則文件為準；網路上找到的規則可能是舊版。
 
-## 內部文件
+## 內部文件與練習賽資料
 
-決策紀錄（`docs/decisions.md`）、開發路線（`docs/roadmap.md`）、實驗報告（`docs/experiments/`）是內部過程紀錄，**正本在私人 repo**（`debate-review-room-self`），公開 repo 用 git 忽略、不收。
+內部過程紀錄（決策 `docs/decisions.md`、開發路線 `docs/roadmap.md`、實驗報告 `docs/experiments/`）與練習賽資料（`data/` 底下），**正本在私人資料 repo**（`debate-review-room-self`，只放資料、不放程式），公開 repo 用 git 忽略、不收。
 
-- 本機兩個 repo 放在一起時，公開 repo 的這幾個路徑是指向私人 repo 的符號連結，照常讀寫即可；寫完到私人 repo commit。
-- 沒有私人 repo 的人：這幾份不存在。需要決策時問使用者；技術做法的結論寫進 `docs/architecture.md`，名詞與格式寫進 `docs/domain-model.md`。
+- 本機兩個 repo 放在同一層時，公開 repo 的這幾個路徑是指向私人 repo 的符號連結，照常讀寫即可：`docs/decisions.md`、`docs/roadmap.md`、`docs/experiments`、`docs/self-decisions.md`，以及 `data/packages`、`data/raw`、`data/work`、`data/groundtruth`、`data/archive`。
+- 存檔（備份）：到私人 repo 跑 `scripts/save.sh`（會先壓縮原始錄音錄影再 commit、推上去）；使用者說「存一下」就跑它。
+- 換電腦或重新 clone 後重建連結（在公開 repo 根目錄）：
+
+  ```sh
+  for f in decisions.md roadmap.md experiments self-decisions.md; do ln -s ../../debate-review-room-self/docs/$f docs/$f; done
+  for d in packages raw work groundtruth archive; do ln -s ../../debate-review-room-self/data/$d data/$d; done
+  ```
+
+- 沒有私人 repo 的人：這幾份不存在，`data/` 底下自己建資料夾即可。需要決策時問使用者；技術做法的結論寫進 `docs/architecture.md`，名詞與格式寫進 `docs/domain-model.md`。
 - 公開 repo 的文件與程式註解不要寫決策編號（D-0xx），也不要連到這幾份。
 
 ## 決策與分工
