@@ -43,17 +43,18 @@ const TR: Transcript = {
   ],
 };
 
-test("有逐句發言者就照句子：計時算在最後開口的一方，直到另一方開口", () => {
+test("有逐句發言者就照句子：一方停止發言就計另一方", () => {
   // 只有聲音判斷的換邊：被逐句發言者取代
   const st = free([{ start: 100, side: "pro", basis: "voice" }]);
   assert.deepEqual(freeDebateSpans(st, TR), [
-    { start: 100, end: 112, side: "pro" }, // 第一句之前也算正方；110～112 的空檔還是正方
-    { start: 112, end: 460, side: "con" }, // 主席講話不換邊
+    { start: 100, end: 110, side: "pro" }, // 第一句之前也算正方；105～106 同方停頓還是正方
+    { start: 110, end: 460, side: "con" }, // 正方 110 講完就計反方；主席講話不換邊
   ]);
   const c = freeClocks(st, 123, TR)!;
-  assert.deepEqual(c.used, { pro: 12, con: 11 });
+  assert.deepEqual(c.used, { pro: 10, con: 13 });
   assert.equal(c.running, "con");
-  assert.equal(freeClocks(st, 111, TR)!.running, "pro");
+  assert.equal(freeClocks(st, 111, TR)!.running, "con"); // 正方講完、反方還沒開口：計反方
+  assert.equal(freeClocks(st, 109, TR)!.running, "pro");
 });
 
 test("人工標的換邊優先於逐句發言者，色塊也跟著換邊", () => {

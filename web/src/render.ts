@@ -120,9 +120,10 @@ const SIDE_RE = /^(pro|con)/;
 
 /**
  * 自由辯論中，每一段時間算哪一方的發言時間（計時與色塊共用）。
- * 計時一直算在最後開口的那一方，直到另一方開口（停頓、主席講話都不換）。換邊點從哪來：
+ * 規則：一方停止發言，就開始計另一方的時間（兩邊不會同時停）。換邊點從哪來：
  * - 有人工標的換邊（← →）：照換邊，人工優先。
- * - 否則有逐句發言者（AI 檢查）：每次換另一方的句子開口就換邊；第一句之前算第一句那一方。
+ * - 否則有逐句發言者（AI 檢查）：換邊點是上一方最後一句講完的時間；同一方句子之間的停頓不換，
+ *   上一方講完到另一方開口之間（包括主席講話）算另一方。第一句之前算第一句那一方。
  * - 否則照換邊（聲音判斷）：第一次換邊前的時間算另一方（換邊的意思是從另一方換過來）。
  * - 都沒有：回傳空陣列，表示不知道。
  */
@@ -131,11 +132,15 @@ export function freeDebateSpans(stage: TimelineStage, tr?: Transcript): SideSpan
   let events: { start: number; side: Side }[] = turns;
   if (!turns.some((x) => x.basis === "manual")) {
     const fromSegs: { start: number; side: Side }[] = [];
+    let lastEnd = stage.start; // 目前這一方最後一句講完的時間
     for (const s of tr?.segments ?? []) {
       const m = s.speaker ? SIDE_RE.exec(s.speaker) : null;
       if (!m || s.end <= stage.start || s.start >= stage.end) continue;
       const side = m[1] as Side;
-      if (fromSegs.at(-1)?.side !== side) fromSegs.push({ start: fromSegs.length ? s.start : stage.start, side });
+      if (fromSegs.at(-1)?.side !== side) {
+        fromSegs.push({ start: fromSegs.length ? Math.min(lastEnd, s.start) : stage.start, side });
+      }
+      lastEnd = s.end;
     }
     if (fromSegs.length) events = fromSegs;
   }
