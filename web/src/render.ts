@@ -1,7 +1,7 @@
 // 畫一格畫面。檢討台與輸出影片共用這一支，教練看到的和選手看到的一樣。
 // 只用標準 Canvas 2D API，瀏覽器與 Node（@napi-rs/canvas）都能跑。
 
-import type { CoachComment, Side, Timeline, TimelineStage, Transcript, TranscriptSegment } from "./types.ts";
+import type { CoachComment, Match, Side, Timeline, TimelineStage, Transcript, TranscriptSegment } from "./types.ts";
 
 export const COLORS = {
   bg: "#14161c",
@@ -30,6 +30,8 @@ export interface FrameState {
   coach?: { comment: CoachComment; elapsed: number; duration?: number };
   /** 正在錄教練意見 */
   recording?: boolean;
+  /** 場次資訊：辯題、隊名（留空就不畫） */
+  match?: Match;
   /** 檢討台才畫的修正輔助（環節起點刻度、人工標示）；輸出影片不畫 */
   editing?: boolean;
 }
@@ -182,6 +184,14 @@ function mix(hex: string, level: number): string {
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
 
+/** 文字超過寬度就截斷，加「…」 */
+function fitText(ctx: CanvasRenderingContext2D, text: string, width: number): string {
+  if (ctx.measureText(text).width <= width) return text;
+  let s = text;
+  while (s && ctx.measureText(s + "…").width > width) s = s.slice(0, -1);
+  return s + "…";
+}
+
 /** 把文字依寬度折行 */
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines: string[] = [];
@@ -291,7 +301,8 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
     ctx.fillStyle = COLORS.muted;
     ctx.font = `600 ${26 * u}px ${FONT}`;
     ctx.textAlign = "center";
-    ctx.fillText(tl.sideLabels[side], colX, top);
+    const team = st.match?.teams?.[side]?.trim();
+    ctx.fillText(fitText(ctx, team ? `${tl.sideLabels[side]}　${team}` : tl.sideLabels[side], (BOX_W * 2 + BOX_GAP) * u), colX, top);
     for (let p = 1; p <= n; p++) {
       const bx = x + (boxW * 2 + gap - boxW * 1.6) / 2;
       const by = top + 30 * u + (p - 1) * (boxH + gap);
@@ -338,6 +349,15 @@ export function drawFrame(ctx: CanvasRenderingContext2D, w: number, h: number, s
     const lines = subtitlePage(wrap(ctx, sub, w - 200 * u), 2, progress);
     ctx.fillStyle = st.coach ? COLORS.coach : COLORS.text;
     lines.forEach((ln, i) => ctx.fillText(ln, w / 2, subTop + i * 44 * u));
+  }
+
+  // ── 辯題：字幕與時間軸之間
+  const topic = st.match?.topic?.trim();
+  if (topic) {
+    ctx.font = `${20 * u}px ${FONT}`;
+    ctx.fillStyle = COLORS.muted;
+    ctx.textAlign = "center";
+    ctx.fillText(fitText(ctx, `辯題：${topic}`, w - 200 * u), w / 2, 585 * u);
   }
 
   drawTimelineBar(ctx, w, h, st, u);

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { drawFrame, type FrameState } from "../src/render.ts";
-import type { CoachComment, CommentsFile, Timeline, Transcript } from "../src/types.ts";
+import type { CoachComment, CommentsFile, Match, Timeline, Transcript } from "../src/types.ts";
 
 interface Piece {
   kind: "match" | "comment";
@@ -55,6 +55,7 @@ const H = 720;
 
 const timeline = readJson<Timeline>(join(pkg, "timeline.json"))!;
 const transcript = readJson<Transcript>(join(pkg, "transcript.json"));
+const match = readJson<Match>(join(pkg, "match.json"));
 const comments = (readJson<CommentsFile>(join(pkg, "comments.json"))?.comments ?? [])
   .slice()
   .sort((a, b) => a.time - b.time);
@@ -157,6 +158,7 @@ for (let f = 0; f < frames; f++) {
     transcript,
     comments,
     showSubtitles: true,
+    match,
     coach: p.kind === "comment" ? { comment: p.comment!, elapsed: local, duration: p.length } : undefined,
   };
   drawFrame(ctx, W, H, st);

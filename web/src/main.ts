@@ -278,6 +278,7 @@ function frame() {
       transcript,
       comments,
       showSubtitles,
+      match,
       recording: !!recorder,
       coach: playingComment
         ? {
@@ -676,6 +677,8 @@ async function devLoad(path: string) {
   const get = async (name: string) => fetch(`/@fs${path}/${name}`);
   timeline = (await (await get("timeline.json")).json()) as Timeline;
   transcript = (await (await get("transcript.json")).json()) as Transcript;
+  const m = await get("match.json");
+  if (m.ok && (m.headers.get("content-type") ?? "").includes("json")) match = (await m.json()) as Match;
   const c = await get("comments.json");
   const isJson = c.ok && (c.headers.get("content-type") ?? "").includes("json");
   comments = isJson ? ((await c.json()) as CommentsFile).comments : [];
