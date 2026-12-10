@@ -430,16 +430,20 @@ $<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTML
 const videoBtn = $<HTMLButtonElement>("videoExport");
 const videoStatus = $<HTMLDivElement>("videoStatus");
 
-async function checkExportServer() {
+const NO_EXPORT_SERVER =
+  "這個檢討台伺服器不能輸出影片。剛更新過程式的話，請重開伺服器：到跑檢討台的終端機按 Ctrl＋C，再執行 npx vite preview --port 5173，然後重新整理這一頁。" +
+  "沒有裝處理工具的電腦不能輸出，請把檢討包交回給處理的人。";
+
+/** 伺服器有沒有輸出功能（舊版伺服器或放上網的靜態版沒有：會回網頁本身而不是 JSON） */
+async function exportServerReady(): Promise<boolean> {
   try {
     const r = await fetch("/api/export/ping");
-    if (!r.ok) throw new Error();
+    if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) return false;
     const info = (await r.json()) as { packages: string };
-    videoBtn.disabled = false;
     videoBtn.title = `輸出 ${info.packages} 裡的檢討包`;
+    return true;
   } catch {
-    videoBtn.disabled = true;
-    videoStatus.textContent = "要用處理工具附的本機伺服器開檢討台，才能在這裡輸出影片（cd web && npm run build && npx vite preview）。";
+    return false;
   }
 }
 
@@ -453,7 +457,13 @@ async function reloadComments() {
 }
 
 async function exportVideo() {
-  if (exporting || !timeline) return;
+  if (exporting) return;
+  if (!(await exportServerReady())) {
+    videoStatus.textContent = NO_EXPORT_SERVER;
+    say("不能輸出影片：伺服器沒有輸出功能（見右邊說明）");
+    return;
+  }
+  if (!timeline) return;
   if (recorder) {
     say("先把意見錄完再輸出影片");
     return;
@@ -516,7 +526,10 @@ async function exportVideo() {
 }
 
 $("videoExport").onclick = () => void exportVideo();
-void checkExportServer();
+// 一開頁就先檢查，不能用的話先寫出原因（按鈕照樣可以按，按了會再檢查一次）
+void exportServerReady().then((ok) => {
+  if (!ok) videoStatus.textContent = NO_EXPORT_SERVER;
+});
 
 // ── AI 檢查
 function matchName(): string {
