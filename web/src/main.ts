@@ -48,7 +48,7 @@ function fmt(sec: number) {
 // ── 開檢討包
 async function openPackage() {
   if (!("showDirectoryPicker" in window)) {
-    say("這個瀏覽器不支援開啟本機資料夾，請用電腦版 Chrome。");
+    say("這個瀏覽器不支援開啟本機資料夾，請用電腦版 Chrome 或 Edge。");
     return;
   }
   dir = await (window as unknown as {

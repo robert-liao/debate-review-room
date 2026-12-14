@@ -16,6 +16,9 @@ data/*
 *.mkv
 *.avi
 
+# 交付檔（檢討包打包成的 zip）
+*.zip
+
 # 環境與建置產物
 .venv/
 __pycache__/

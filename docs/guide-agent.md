@@ -47,6 +47,8 @@ sequenceDiagram
 | 用 codex 跑 AI 檢查 | 叫其他家的 AI 做同樣的事（用你自己的訂閱）：`npm run agent -- run … --via codex`（也可以用 `claude`、`agy`），一場約 2～6 分鐘 |
 | 開檢討台 | 告訴你怎麼開、怎麼操作；建議你在自己的終端機開 |
 | 把教練意見轉成文字 | `drr comments` |
+| 打包給教練 | `drr share`，做出一個 zip（在 `data/outbox/`），你放進共用的雲端硬碟資料夾 |
+| 收回教練的意見 | `drr receive`，把教練交回的意見與修正併進來，兩邊都改過的會列出來 |
 | 輸出整場版／精華版 | `npm run export`，影片在檢討包的 `exports/` |
 
 ## 範例對話
@@ -117,6 +119,8 @@ skill 底下呼叫的都是一般指令，自己打也行：
 uv run drr process "../data/raw/錄音.m4a" ../data/packages/2026-11-30
 uv run --group voice drr voice ../data/packages/2026-11-30      # 自由辯論換邊（先 uv sync --group voice）
 uv run drr comments ../data/packages/2026-11-30                  # 教練意見轉文字
+uv run drr share ../data/packages/2026-11-30                     # 打包給教練，zip 在 data/outbox/
+uv run drr receive ../data/packages/2026-11-30 <交回的資料夾或 zip>  # 收回意見與修正
 
 # AI 檢查、輸出（在 web/）
 npm run agent -- run ../data/packages/2026-11-30 --via codex     # 或 claude、agy

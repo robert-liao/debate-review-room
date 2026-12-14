@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .package import Package, load_format, write_json
+from .package import REPO_ROOT, Package, load_format, write_json
 
 
 def _ask(label: str, given: str | None, interactive: bool) -> str:
@@ -128,6 +128,34 @@ def cmd_set_stage(args: argparse.Namespace) -> None:
     print(f"{st['id']} 起點 {st['start']}，依據 {st['basis']}，{flag}")
 
 
+def cmd_share(args: argparse.Namespace) -> None:
+    from .handoff import HandoffError, share
+
+    try:
+        out = share(Package(args.package), Path(args.out) if args.out else REPO_ROOT / "data" / "outbox")
+    except HandoffError as e:
+        sys.exit(str(e))
+    print(f"交付檔：{out}（{out.stat().st_size / 1e6:.0f} MB）")
+    print("放進和教練共用的雲端硬碟資料夾；只開給指定的人。")
+
+
+def cmd_receive(args: argparse.Namespace) -> None:
+    from .handoff import HandoffError, receive
+
+    try:
+        r = receive(Package(args.package), Path(args.source))
+    except HandoffError as e:
+        sys.exit(str(e))
+    if r.changed:
+        print(f"收回：新意見 {r.added} 則、重錄 {r.rerecorded} 則；修正：{'、'.join(r.edited) or '無'}")
+        print(f"原檔備份在 {r.backup}")
+        print("檢討台如果開著這一場，請重新開啟檢討包再操作。")
+    else:
+        print("沒有要收的新內容")
+    for w in r.warnings:
+        print(f"注意：{w}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="drr", description="練習賽紀錄 → 檢討包")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -190,6 +218,16 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--con-team")
     s.add_argument("--no-input", action="store_true", help="不問辯題與隊名，直接留空")
     s.set_defaults(func=cmd_process)
+
+    s = sub.add_parser("share", help="打包成一個 zip 交給教練")
+    s.add_argument("package")
+    s.add_argument("--out", help="放交付檔的資料夾，預設 data/outbox/")
+    s.set_defaults(func=cmd_share)
+
+    s = sub.add_parser("receive", help="收回教練交回的檢討包：意見與修正併進這邊")
+    s.add_argument("package", help="這邊的檢討包")
+    s.add_argument("source", help="教練交回的資料夾或 zip")
+    s.set_defaults(func=cmd_receive)
 
     # AI 代理在對話裡檢查待確認（.claude/skills/review-room/SKILL.md）
     s = sub.add_parser("review-context", help="整理待確認環節的線索與逐字稿，給 AI 代理讀")
