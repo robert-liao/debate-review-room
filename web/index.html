@@ -11,6 +11,7 @@
       body { margin: 0; background: #0e1014; color: #e8eaf0; display: flex; flex-direction: column; }
       header { flex: none; display: flex; gap: 12px; align-items: center; padding: 6px 14px; background: #181b22; }
       header h1 { font-size: 16px; margin: 0 8px 0 0; }
+      header h1, header button { flex: none; white-space: nowrap; }
       #status { color: #8a90a0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       /* 一個畫面看完：左邊畫面＋播放控制＋快捷鍵提示，右邊側欄（意見、AI 檢查、場次資訊）自己捲動 */
       main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; padding: 10px 12px; }
@@ -45,6 +46,28 @@
       li { margin: 6px 0; padding: 6px 0; border-top: 1px solid #252a34; }
       li span { display: block; margin-bottom: 4px; }
       li button { margin-right: 4px; }
+      /* 首頁：還沒開檢討包時的使用說明，開了就收起來 */
+      #home { flex: 1; min-height: 0; overflow-y: auto; padding: 40px 20px 56px; line-height: 1.7; }
+      #home[hidden] { display: none; }
+      #home > * { max-width: 920px; margin-left: auto; margin-right: auto; }
+      #home h2 { font-size: 28px; line-height: 1.35; margin-top: 0; margin-bottom: 8px; word-break: keep-all; }
+      #home h3 { font-size: 18px; margin-top: 40px; margin-bottom: 10px; }
+      #home p { margin-top: 0; margin-bottom: 12px; }
+      #home a { color: #8ab4ff; }
+      #home img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid #252a34; }
+      #home .lead { color: #b4b9c6; }
+      #home .start { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 20px; margin-bottom: 28px; }
+      #homeOpen { font-size: 16px; padding: 9px 20px; background: #2f6fe0; border-color: #2f6fe0; color: #fff; }
+      #homeOpen:hover { background: #3f7dea; }
+      #home .notice { padding: 10px 14px; border: 1px solid #e8b23a; border-radius: 8px; color: #f0cf85; }
+      #home ol { padding-left: 1.5em; margin-top: 0; margin-bottom: 0; }
+      #home ol li { border-top: 0; margin: 0 0 10px; padding: 0 0 0 4px; }
+      #home ol li::marker { color: #8a90a0; }
+      #home li b { color: #fff; }
+      #home .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+      #home figure { margin: 0; }
+      #home figcaption { margin-top: 6px; font-size: 13px; color: #b4b9c6; }
+      #home .keys { justify-content: flex-start; gap: 8px 20px; font-size: 14px; margin-top: 0; color: #b4b9c6; }
       /* 窄螢幕：改成上下排 */
       @media (max-width: 900px) {
         body { height: auto; }
@@ -59,6 +82,61 @@
       <button id="openBtn">開啟檢討包</button>
       <div id="status">選擇處理好的檢討包資料夾（檔案不會上傳）</div>
     </header>
+    <section id="home">
+      <h2>聽練習賽時，<wbr />看得到現在是誰在講</h2>
+      <p class="lead">正在發言的辯士會亮起來。教練邊聽邊按 R 錄下意見，最後做成附時間軸的檢討影片，選手之後自己看。</p>
+      <p id="unsupported" class="notice" hidden>這個瀏覽器不能開啟檢討包，請改用電腦版 Chrome 或 Edge。</p>
+      <div class="start">
+        <button id="homeOpen">開啟檢討包</button>
+        <span class="hint">檔案只在你的電腦上讀寫，不會上傳。</span>
+      </div>
+      <img src="../docs/images/02-review.jpg" width="1200" height="682" alt="檢討台畫面：正方一辯亮起，下方是字幕與時間軸，右邊是教練意見清單" />
+
+      <h3>怎麼用</h3>
+      <ol>
+        <li><b>下載檢討包並解壓縮。</b>檢討包是處理好的一場練習賽，由處理錄音的人用雲端硬碟給你。</li>
+        <li><b>按「開啟檢討包」，選解壓縮後的資料夾。</b>瀏覽器問要不要允許編輯時，選「允許」，意見才存得進去。</li>
+        <li><b>邊聽邊按 R 錄意見。</b>比賽會暫停；講完再按一次 R，存檔並接著播。第一次錄音要允許使用麥克風。</li>
+        <li><b>把整個資料夾傳回雲端硬碟。</b>不要只挑幾個檔案；影片由處理錄音的人輸出。</li>
+      </ol>
+
+      <h3>常用按鍵</h3>
+      <div class="keys">
+        <span><kbd>空白鍵</kbd>播放／暫停</span>
+        <span><kbd>J</kbd><kbd>L</kbd>倒回／快轉 10 秒</span>
+        <span><kbd>R</kbd>開始／結束錄意見</span>
+        <span><kbd>]</kbd>跳到下一個待確認</span>
+        <span><kbd>⌘／Ctrl＋Z</kbd>復原環節與字幕的修改</span>
+      </div>
+
+      <h3>畫面怎麼看</h3>
+      <div class="pair">
+        <figure>
+          <img src="../docs/images/03-needs-review.jpg" width="860" height="530" loading="lazy" alt="質詢環節，畫面上標著待確認" />
+          <figcaption>「待確認」表示程式不確定這個環節從第幾秒開始。對的話按 Enter，不對就在正確的地方按 N。</figcaption>
+        </figure>
+        <figure>
+          <img src="../docs/images/04-free-debate.jpg" width="860" height="530" loading="lazy" alt="自由辯論，正在講的一方半亮" />
+          <figcaption>自由辯論時，正在講的那一方會半亮。標錯了就按 ← 換正方、→ 換反方。</figcaption>
+        </figure>
+      </div>
+
+      <h3>選手看到的影片</h3>
+      <div class="pair">
+        <figure>
+          <img src="../docs/images/06-video-match.jpg" width="960" height="540" loading="lazy" alt="檢討影片：比賽進行中" />
+          <figcaption>比賽中：看得到誰在講，以及現在是哪個環節。</figcaption>
+        </figure>
+        <figure>
+          <img src="../docs/images/07-video-comment.jpg" width="960" height="540" loading="lazy" alt="檢討影片：播放教練意見，教練色塊亮起" />
+          <figcaption>播到教練意見時，比賽停住，播完意見再接著播。</figcaption>
+        </figure>
+      </div>
+
+      <h3>更多說明</h3>
+      <p>修正環節、用 AI 校正字幕與常見問題，見<a href="https://github.com/robert-liao/debate-review-room/blob/main/docs/guide-web.md" target="_blank" rel="noopener">完整使用說明</a>。想自己處理錄音，見<a href="https://github.com/robert-liao/debate-review-room" target="_blank" rel="noopener">專案首頁</a>。</p>
+      <p class="hint">截圖是合成的範例，辯題與內容都是虛構的。目前支援序曦盃賽制。</p>
+    </section>
     <main id="app" hidden>
       <section class="stage">
         <canvas id="view" width="1280" height="720"></canvas>

@@ -45,6 +45,12 @@ function fmt(sec: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** 開好檢討包：收起首頁的使用說明，換成檢討畫面 */
+function showApp() {
+  $("home").hidden = true;
+  $("app").hidden = false;
+}
+
 // ── 開檢討包
 async function openPackage() {
   if (!("showDirectoryPicker" in window)) {
@@ -73,7 +79,7 @@ async function openPackage() {
   fillMatchForm();
   renderCommentList();
   renderAIList();
-  $("app").hidden = false;
+  showApp();
   say(`已開啟 ${pkgName}`);
 }
 
@@ -416,7 +422,14 @@ document.addEventListener("click", (e) => {
   const el = e.target as HTMLElement;
   if (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && el.type === "checkbox")) el.blur();
 });
-$("openBtn").onclick = () => openPackage().catch((e) => say(String(e)));
+for (const id of ["openBtn", "homeOpen"]) {
+  $(id).onclick = () =>
+    openPackage().catch((e) => {
+      // 在選資料夾的視窗按取消，不是錯誤
+      if (!(e instanceof DOMException && e.name === "AbortError")) say(String(e));
+    });
+}
+$("unsupported").hidden = "showDirectoryPicker" in window;
 $("playBtn").onclick = togglePlay;
 $("backBtn").onclick = () => (audio.currentTime = Math.max(0, audio.currentTime - 10));
 $("recBtn").onclick = () => toggleRecord().catch((e) => say(String(e)));
@@ -687,7 +700,7 @@ async function devLoad(path: string) {
   audio.src = `/@fs${path}/audio.m4a`;
   renderCommentList();
   renderAIList();
-  $("app").hidden = false;
+  showApp();
   say(`開發模式（唯讀）：${path}`);
 }
 const devPkg = new URLSearchParams(location.search).get("pkg");
