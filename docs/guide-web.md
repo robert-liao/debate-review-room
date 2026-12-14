@@ -10,7 +10,7 @@
 |---|---|
 | 電腦版 Chrome 或 Edge | Safari、Firefox 還沒測過 |
 | 檢討包 | 一個資料夾，裡面是處理好的練習賽（音檔、逐字稿、環節），由「處理的人」給你 |
-| 檢討台網址 | 目前要在電腦上開（見[附錄](#附錄自己開檢討台)）；放上網的版本還在規劃 |
+| 檢討台網址 | <https://robert-liao.github.io/debate-review-room/>，用瀏覽器打開就能用 |
 
 ## 整個流程
 
@@ -144,7 +144,7 @@ ChatGPT、Gemini、Claude 都用同一份檔案測過；測的是各家的命令
 
 ## 附錄：自己開檢討台
 
-在檢討台放上網之前，需要在電腦上開。要先裝 [Node.js](https://nodejs.org/)，下載這個專案後，在終端機執行：
+一般用線上版就好。要輸出影片的人才需要在自己的電腦上開：先裝 [Node.js](https://nodejs.org/)，下載這個專案後，在終端機執行：
 
 ```sh
 cd debate-review-room/web

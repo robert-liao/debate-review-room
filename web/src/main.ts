@@ -431,8 +431,10 @@ $<HTMLInputElement>("subs").onchange = (e) => (showSubtitles = (e.target as HTML
 const videoBtn = $<HTMLButtonElement>("videoExport");
 const videoStatus = $<HTMLDivElement>("videoStatus");
 
-const NO_EXPORT_SERVER =
-  "這個檢討台伺服器不能輸出影片。剛更新過程式的話，請重開伺服器：到跑檢討台的終端機按 Ctrl＋C，再執行 npx vite preview --port 5173，然後重新整理這一頁。" +
+// 線上版（不是從這台電腦的伺服器開的）：教練看的，不提終端機
+const NO_EXPORT_SERVER = !["localhost", "127.0.0.1"].includes(location.hostname)
+  ? "線上版不能輸出影片。意見錄完後，請把整個檢討包資料夾傳回給處理的人，由他輸出。"
+  : "這個檢討台伺服器不能輸出影片。剛更新過程式的話，請重開伺服器：到跑檢討台的終端機按 Ctrl＋C，再執行 npx vite preview --port 5173，然後重新整理這一頁。" +
   "沒有裝處理工具的電腦不能輸出，請把檢討包交回給處理的人。";
 
 /** 伺服器有沒有輸出功能（舊版伺服器或放上網的靜態版沒有：會回網頁本身而不是 JSON） */

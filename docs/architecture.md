@@ -48,6 +48,7 @@
 ## 檢討台
 
 - 靜態網頁：Vite＋TypeScript，不加框架。
+- 線上版：<https://robert-liao.github.io/debate-review-room/>，GitHub Pages。推到 main 且動到 `web/` 時自動測試、建置、部署（`.github/workflows/pages.yml`）。
 - 畫面（色塊、環節名稱與計時、字幕、時間軸）用 canvas 畫；輸出影片的畫面用同一套繪圖程式產生，教練看到的和選手看到的一樣。
 - 自由辯論的計時（`web/src/render.ts` 的 `freeDebateSpans`、`freeClocks`）：正反方各一個，畫在各方色塊正上方，顯示「已用／時限」，正在計時的一方用該方顏色。每方時限是 `duration` 的一半。此刻算哪一方：一方停止發言就開始計另一方，兩邊不會同時停。換邊點依序取：人工標的換邊 → 逐句發言者（換邊點是上一方最後一句講完的時間；同方句子之間的停頓不換，之後的空檔與主席講話算另一方）→ 聲音判斷的換邊（第一次換邊前算另一方）；都沒有就維持整段一個計時。色塊也照這套：人工換邊和某句的發言者不同方時，以換邊為準。
 - 開檢討包、存教練意見：瀏覽器的檔案系統存取（File System Access API），直接讀寫本機資料夾，檔案不上傳。以電腦版 Chrome、Edge 為準（同一個瀏覽器核心）；Safari、Firefox 沒測。
