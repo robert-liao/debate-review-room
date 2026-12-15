@@ -1,0 +1,53 @@
+# 自動測試：推到 main 或開 PR 時，跑網頁與處理流程（Python）的測試。
+# 處理流程的測試不載語音模型，所以不裝 mlx-whisper 與它帶進來的 torch 等大套件（約 1 GB），
+# 只照 uv.lock 的版本裝測試用得到的幾個小套件。
+name: 測試
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: 網頁
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: node --test src/*.test.ts server/*.test.ts
+      - run: npm run typecheck
+
+  processing:
+    name: 處理流程（Python）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: processing
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: processing/uv.lock
+      # 照 uv.lock 匯出版本，但剪掉 mlx-whisper 整棵依賴（測試用不到）
+      - run: uv export --frozen --no-emit-project --prune mlx-whisper -o "$RUNNER_TEMP/requirements.txt"
+      - run: uv run --no-project --python 3.12 --with-requirements "$RUNNER_TEMP/requirements.txt" pytest
+        env:
+          PYTHONPATH: src
